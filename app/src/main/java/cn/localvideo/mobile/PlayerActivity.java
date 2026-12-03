@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -28,21 +29,22 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.*;
 import static cn.localvideo.mobile.Ui.*;
+import static cn.localvideo.mobile.PlayerGlyph.Type.*;
 
 /** The same video surface stays attached while switching window and fullscreen modes. */
 public final class PlayerActivity extends Activity {
-    private VideoView video; private LinearLayout panel; private TextView title,status,clock,center;
+    private VideoView video; private LinearLayout panel; private TextView title,status,clock,total,center,toolbarTitle;
     private enum Display { NORMAL, PORTRAIT, LANDSCAPE }
     private Display display=Display.NORMAL;
     private FrameLayout root,frame,lockLayer;
-    private LinearLayout toolbar,displayControls;
-    private TextView portrait,landscape,exitFull,lock,unlock;
+    private LinearLayout toolbar,details;
+    private ImageView displayButton,lock;private TextView unlock;
     private View tapArea;
-    private boolean locked;
+    private boolean locked,modeMenuOpen;
     private AlertDialog.Builder pendingDialog;
     private final Runnable hideUnlock=()->{if(unlock!=null)unlock.setVisibility(View.GONE);};
     private SeekBar touchProgress; private LinearLayout touchControls;
-    private TextView keys,touchToggle,touchBackwards,touchForwards;
+    private ImageView touchToggle,touchBackwards,touchForwards;
     private TextView swipeHint;
     private VodSwipe vodSwipe;
     private VodSwipe.Kind swipeKind=VodSwipe.Kind.PENDING;
@@ -69,7 +71,7 @@ public final class PlayerActivity extends Activity {
     private long hideAt,lastWrite,seekAt; private AlertDialog dialog;
     private final Runnable timeout=()->{if(active&&!ready&&!terminal)problem();};
     private final Runnable tick=new Runnable(){public void run(){if(!active||terminal)return;
-        if(ready){if(!dragging&&!swipeSeeking)renderPosition(position());if(display!=Display.NORMAL&&!locked&&!dragging&&!swipeSeeking&&wantPlay&&video.isPlaying()&&SystemClock.uptimeMillis()>hideAt)panel.setVisibility(View.GONE);
+        if(ready){if(!dragging&&!swipeSeeking)renderPosition(position());if(!locked&&!modeMenuOpen&&!dragging&&!swipeSeeking&&wantPlay&&video.isPlaying()&&SystemClock.uptimeMillis()>hideAt)setControlsVisible(false);
             if(video.isPlaying()&&SystemClock.uptimeMillis()-lastWrite>5000)save();}
         handler.postDelayed(this,500);
     }};
@@ -96,43 +98,42 @@ public final class PlayerActivity extends Activity {
         root=new FrameLayout(this);root.setBackgroundColor(BG);setContentView(root);
         frame=new FrameLayout(this);frame.setBackgroundColor(Color.BLACK);root.addView(frame);
         video=new VideoView(this);video.setFocusable(false);frame.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-        tapArea=new View(this);tapArea.setContentDescription(liveQueue!=null?"轻点选择频道，上下滑动换台":"显示播放控制；左侧滑动调亮度，右侧滑动调音量，横向滑动调进度");
-        tapArea.setOnClickListener(v->{if(liveQueue!=null)toggleChannels();else tapVideo();});
+        tapArea=new View(this);tapArea.setContentDescription(liveQueue!=null?"显示播放控制；上下滑动换台":"显示播放控制；左侧滑动调亮度，右侧滑动调音量，横向滑动调进度");
+        tapArea.setOnClickListener(v->tapVideo());
         if(liveQueue!=null)bindLiveSwipe(tapArea);
         tapArea.setFocusable(false);frame.addView(tapArea,new FrameLayout.LayoutParams(-1,-1));
-        boolean compact=getResources().getConfiguration().screenHeightDp<435;
-        center=text(this,"正在打开影片…",24,INK,true);center.setGravity(Gravity.CENTER);center.setBackground(shape(this,0xe0202e35,0));pad(center,20,12);frame.addView(center,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
-        panel=new LinearLayout(this);panel.setOrientation(1);pad(panel,compact?16:24,compact?8:12);panel.setBackgroundColor(0xf017242d);panel.setClickable(true);panel.setFocusable(false);
-        root.addView(panel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        panel.setAccessibilityPaneTitle("播放控制");
-        title=text(this,name,compact?17:20,INK,true);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);panel.addView(title);
-        LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);panel.addView(line,-1,dp(this,compact?24:30));
-        status=text(this,"正在读取",compact?14:17,GOLD,true);status.setSingleLine();status.setEllipsize(TextUtils.TruncateAt.END);line.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-        clock=text(this,"",compact?15:18,INK,true);line.addView(clock);
-        touchProgress=new SeekBar(this);touchProgress.setFocusable(false);touchProgress.setContentDescription("播放进度");
-        panel.addView(touchProgress,-1,dp(this,48));
+        center=text(this,"正在打开影片…",14,INK,true);center.setGravity(Gravity.CENTER);center.setBackground(shape(this,0xbd000000,0));pad(center,12,8);
+        frame.addView(center,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        panel=new LinearLayout(this);panel.setOrientation(1);pad(panel,8,0);panel.setPadding(dp(this,8),0,dp(this,8),dp(this,4));
+        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x19000000,0xc7000000,0xe6000000}));
+        panel.setAccessibilityPaneTitle("播放控制");frame.addView(panel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        LinearLayout timeline=new LinearLayout(this);timeline.setGravity(Gravity.CENTER_VERTICAL);timeline.setPadding(dp(this,8),0,dp(this,8),0);
+        if(!live)panel.addView(timeline,-1,dp(this,48));
+        clock=text(this,"0:00",12,INK,true);timeline.addView(clock,-2,-1);
+        touchProgress=new SeekBar(this);touchProgress.setFocusable(true);touchProgress.setContentDescription("播放进度");
+        timeline.addView(touchProgress,new LinearLayout.LayoutParams(0,-1,1));
+        total=text(this,"–:––",12,INK,false);timeline.addView(total,-2,-1);
         ColorStateList gold=ColorStateList.valueOf(GOLD);touchProgress.setProgressTintList(gold);touchProgress.setThumbTintList(gold);
         touchProgress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){dragging=true;reveal();}
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&dragging)showClock(p);}
             public void onStopTrackingTouch(SeekBar s){dragging=false;if(canSeek())seek(s.getProgress());reveal();}
         });
-        keys=text(this,live?"上下滑动换台 · 左右滑动切换线路":"左侧调亮度 · 右侧调音量 · 横滑调进度",12,MUTED,false);
-        keys.setPadding(0,dp(this,8),0,0);panel.addView(keys);
         touchControls=new LinearLayout(this);touchControls.setGravity(Gravity.CENTER_VERTICAL);panel.addView(touchControls,-1,dp(this,48));
-        if(!live)touchBackwards=control(touchControls,"快退 10 秒",()->skip(-10000),false);
-        if(liveQueue!=null)control(touchControls,"上一台",()->changeChannel(-1),false);
-        touchToggle=control(touchControls,liveQueue==null?"暂停":"频道",()->{if(liveQueue!=null)toggleChannels();else if(ready&&!terminal)playback(!wantPlay);},true);
-        if(!live)touchForwards=control(touchControls,"快进 10 秒",()->skip(10000),false);
-        else if(liveQueue!=null){control(touchControls,"下一台",()->changeChannel(1),false);control(touchControls,"设置",this::toggleLiveOptions,false);}
-        displayControls=new LinearLayout(this);LinearLayout.LayoutParams displayRow=new LinearLayout.LayoutParams(-1,dp(this,48));displayRow.topMargin=dp(this,8);panel.addView(displayControls,displayRow);
-        portrait=control(displayControls,"竖屏全屏",()->changeDisplay(Display.PORTRAIT),false);
-        landscape=control(displayControls,"横屏全屏",()->changeDisplay(Display.LANDSCAPE),false);
-        exitFull=control(displayControls,"退出全屏",()->changeDisplay(Display.NORMAL),false);
-        lock=control(displayControls,"锁定屏幕",this::lockControls,false);
+        touchToggle=control(liveQueue==null?PAUSE:CHANNELS,liveQueue==null?"暂停":"频道列表",()->{if(liveQueue!=null)toggleChannels();else if(ready&&!terminal)playback(!wantPlay);});
+        if(!live){touchBackwards=control(REWIND,"快退 10 秒",()->skip(-10000));touchForwards=control(FORWARD,"快进 10 秒",()->skip(10000));}
+        else if(liveQueue!=null){control(PREVIOUS,"上一台",()->changeChannel(-1));control(NEXT,"下一台",()->changeChannel(1));control(SETTINGS,"直播设置",this::toggleLiveOptions);}
+        touchControls.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        lock=control(LOCK,"锁定屏幕",this::lockControls);
+        displayButton=control(FULL,"全屏模式",()->showDisplayMenu());
         toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.CENTER_VERTICAL);pad(toolbar,8,0);root.addView(toolbar,new FrameLayout.LayoutParams(-1,dp(this,56),Gravity.TOP));
         toolbar.addView(MobileNav.back(this,this::onBackPressed),dp(this,48),dp(this,48));
-        TextView toolbarTitle=text(this,live?"电视直播":"播放",21,INK,true);pad(toolbarTitle,8,0);toolbar.addView(toolbarTitle,-2,-1);
+        toolbarTitle=text(this,"",18,INK,true);toolbarTitle.setSingleLine();toolbarTitle.setEllipsize(TextUtils.TruncateAt.END);pad(toolbarTitle,8,0);
+        toolbar.addView(toolbarTitle,new LinearLayout.LayoutParams(0,-1,1));
+        details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);pad(details,16,16);root.addView(details);
+        title=text(this,name,20,INK,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);details.addView(title,-1,-2);
+        status=text(this,"正在读取",14,MUTED,false);status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams statusSize=new LinearLayout.LayoutParams(-1,-2);statusSize.topMargin=dp(this,7);details.addView(status,statusSize);
         if(!live){
             swipeHint=text(this,"",20,INK,true);swipeHint.setGravity(Gravity.CENTER);
             pad(swipeHint,16,9);swipeHint.setBackground(shape(this,0xf017242d,8));swipeHint.setVisibility(View.GONE);
@@ -150,7 +151,7 @@ public final class PlayerActivity extends Activity {
         lockLayer=new FrameLayout(this);lockLayer.setVisibility(View.GONE);lockLayer.setFocusable(true);
         lockLayer.setContentDescription("播放控件已锁定。点按显示解锁按钮。");lockLayer.setOnClickListener(v->showUnlock());
         root.addView(lockLayer,new FrameLayout.LayoutParams(-1,-1));
-        unlock=button(this,"解锁屏幕");unlock.setGravity(Gravity.CENTER);unlock.setOnClickListener(v->unlockControls());
+        unlock=button(this,"解锁屏幕");unlock.setGravity(Gravity.CENTER);unlock.setCompoundDrawablesRelativeWithIntrinsicBounds(new PlayerGlyph(this,UNLOCK),null,null,null);unlock.setCompoundDrawablePadding(dp(this,8));unlock.setOnClickListener(v->unlockControls());
         FrameLayout.LayoutParams unlockSize=new FrameLayout.LayoutParams(-2,dp(this,48),Gravity.START|Gravity.BOTTOM);
         unlockSize.setMargins(dp(this,16),0,dp(this,16),dp(this,24));lockLayer.addView(unlock,unlockSize);
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(display==Display.NORMAL&&r-l!=or-ol)layoutPlayer();});
@@ -187,24 +188,36 @@ public final class PlayerActivity extends Activity {
         int width=root.getWidth()>0?root.getWidth():getResources().getDisplayMetrics().widthPixels;
         int videoHeight=width*9/16;
         FrameLayout.LayoutParams image=new FrameLayout.LayoutParams(-1,normal?videoHeight:-1,Gravity.TOP);
-        FrameLayout.LayoutParams control=new FrameLayout.LayoutParams(-1,-2,normal?Gravity.TOP:Gravity.BOTTOM);
-        if(normal){image.topMargin=top;control.topMargin=top+videoHeight;}
-        frame.setLayoutParams(image);panel.setLayoutParams(control);toolbar.setVisibility(normal?View.VISIBLE:View.GONE);
+        FrameLayout.LayoutParams notes=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
+        if(normal){image.topMargin=top;notes.topMargin=top+videoHeight;}
+        frame.setLayoutParams(image);details.setLayoutParams(notes);details.setVisibility(normal?View.VISIBLE:View.GONE);
+        toolbar.setBackgroundColor(normal?BG:0xb3000000);updateTitle();
+        setControlsVisible(panel.getVisibility()==View.VISIBLE);
+    }
+    private void updateTitle(){
+        title.setText(name);toolbarTitle.setText(display==Display.NORMAL?(live?"电视直播":"播放"):name);
+    }
+    private void showDisplayMenu(){
+        if(locked)return;
+        modeMenuOpen=true;PopupMenu menu=new PopupMenu(this,displayButton,Gravity.END);
+        menu.getMenu().add(1,1,0,"竖屏全屏").setCheckable(true).setChecked(display==Display.PORTRAIT);
+        menu.getMenu().add(1,2,1,"横屏全屏").setCheckable(true).setChecked(display==Display.LANDSCAPE);
+        menu.getMenu().setGroupCheckable(1,true,true);
+        if(display!=Display.NORMAL)menu.getMenu().add(0,3,2,"退出全屏");
+        menu.setOnMenuItemClickListener(item->{changeDisplay(item.getItemId()==1?Display.PORTRAIT:item.getItemId()==2?Display.LANDSCAPE:Display.NORMAL);return true;});
+        menu.setOnDismissListener(m->{modeMenuOpen=false;reveal();});menu.show();
+    }
+    private void setControlsVisible(boolean visible){
+        panel.setVisibility(visible&&!locked?View.VISIBLE:View.GONE);
+        toolbar.setVisibility(!locked&&(display==Display.NORMAL||visible)?View.VISIBLE:View.GONE);
     }
     private void updateDisplayControls(){
-        portrait.setVisibility(display==Display.PORTRAIT?View.GONE:View.VISIBLE);
-        landscape.setVisibility(display==Display.LANDSCAPE?View.GONE:View.VISIBLE);
-        exitFull.setVisibility(display==Display.NORMAL?View.GONE:View.VISIBLE);
-        lock.setVisibility(display==Display.NORMAL?View.GONE:View.VISIBLE);
-        for(int i=0,j=0;i<displayControls.getChildCount();i++){
-            View v=displayControls.getChildAt(i);if(v.getVisibility()==View.GONE)continue;
-            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();lp.leftMargin=j++==0?0:dp(this,8);v.setLayoutParams(lp);
-        }
-        lockLayer.setVisibility(locked?View.VISIBLE:View.GONE);
-        unlock.setVisibility(View.GONE);
-        int accessibility=locked?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
-        frame.setImportantForAccessibility(accessibility);panel.setImportantForAccessibility(accessibility);
-        if(locked)panel.setVisibility(View.GONE);
+        boolean full=display!=Display.NORMAL;
+        lock.setVisibility(full?View.VISIBLE:View.GONE);
+        PlayerGlyph.apply(displayButton,full?EXIT:FULL,full?"切换或退出全屏":"全屏模式");
+        lockLayer.setVisibility(locked?View.VISIBLE:View.GONE);unlock.setVisibility(View.GONE);
+        frame.setImportantForAccessibility(locked?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(locked)setControlsVisible(false);
     }
     private void lockControls(){
         if(display==Display.NORMAL||locked)return;
@@ -221,7 +234,7 @@ public final class PlayerActivity extends Activity {
     }
     private void playerDialog(AlertDialog.Builder builder){if(locked)pendingDialog=builder;else dialog=builder.show();}
     private void screen(boolean on){if(on)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
-    private void load(boolean replay){clearChannelNumber();clearVodSwipe();handler.removeCallbacksAndMessages(null);ready=false;terminal=false;seekPending=false;dragging=false;drawnSecond=drawnProgress=-1;if(replay){offset=0;wantPlay=true;}center.setText(live?"正在打开频道…":"正在打开影片…");center.setVisibility(View.VISIBLE);reveal();status.setText("正在读取");clock.setText("");touchProgress.setProgress(0);syncControls();
+    private void load(boolean replay){clearChannelNumber();clearVodSwipe();handler.removeCallbacksAndMessages(null);ready=false;terminal=false;seekPending=false;dragging=false;drawnSecond=drawnProgress=-1;if(replay){offset=0;wantPlay=true;}center.setText(live?"正在打开频道…":"正在打开影片…");center.setVisibility(View.VISIBLE);reveal();status.setText("正在读取");clock.setText("0:00");total.setText("–:––");touchProgress.setProgress(0);syncControls();
         if(liveQueue!=null){prepareLive();return;}
         try{setSource();handler.postDelayed(timeout,25000);handler.post(tick);}catch(RuntimeException e){problem();}}
     private void setSource(){video.setVideoURI(Uri.parse(uri),headers);}
@@ -238,7 +251,7 @@ public final class PlayerActivity extends Activity {
         playerDialog(new AlertDialog.Builder(this).setTitle("这部影片暂时无法播放").setMessage("请检查网络或 U 盘是否连接，也可以换个线路重试。若只有此影片失败，可能是手机不支持它的编码。").setPositiveButton("返回选片",(d,w)->finish()).setNegativeButton("重试",(d,w)->load(false)).setOnCancelListener(d->finish()));}
     private int position(){int p=Math.max(0,video.getCurrentPosition());if(seekPending){if(Math.abs(p-offset)<1500||SystemClock.uptimeMillis()-seekAt>2500)seekPending=false;else return offset;}return p;}
     private void seek(int target){target=Math.max(0,Math.min(target,duration-1));offset=target;seekPending=true;seekAt=SystemClock.uptimeMillis();video.seekTo(target);renderPosition(target);}
-    private void showClock(int p){if(drawnSecond!=p/1000){drawnSecond=p/1000;clock.setText(live?"直播":MediaRules.time(p)+"   /   "+MediaRules.time(duration));}}
+    private void showClock(int p){if(drawnSecond!=p/1000){drawnSecond=p/1000;clock.setText(MediaRules.time(p));total.setText(duration>0?MediaRules.time(duration):"–:––");}}
     private void renderPosition(int p){
         showClock(p);
         if(drawnProgress!=p){drawnProgress=p;touchProgress.setProgress(p);}
@@ -247,24 +260,24 @@ public final class PlayerActivity extends Activity {
     private void skip(int delta){
         if(canSeek()){long target=(long)position()+delta;seek((int)Math.max(0L,Math.min(duration-1L,target)));reveal();}
     }
-    private TextView control(LinearLayout row,String label,Runnable click,boolean primary){
-        TextView v=text(this,label,14,primary?DARK:INK,true);v.setMaxLines(2);v.setGravity(Gravity.CENTER);v.setFocusable(true);
-        v.setBackground(tap(this,primary?GOLD:0xff2a3d47,0));v.setOnClickListener(w->click.run());
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(row.getChildCount()>0)lp.leftMargin=dp(this,8);row.addView(v,lp);return v;
+    private ImageView control(PlayerGlyph.Type type,String label,Runnable click){
+        ImageView button=new ImageView(this);button.setScaleType(ImageView.ScaleType.CENTER);button.setFocusable(true);
+        PlayerGlyph.apply(button,type,label);button.setBackground(tap(this,0x00000000,0));button.setOnClickListener(v->click.run());
+        touchControls.addView(button,dp(this,48),dp(this,48));return button;
     }
     private void syncControls(){
         touchProgress.setVisibility(live?View.GONE:View.VISIBLE);
         touchProgress.setEnabled(canSeek());enable(touchToggle,liveQueue!=null||ready&&!terminal);enable(touchBackwards,canSeek());enable(touchForwards,canSeek());
-        touchToggle.setText(liveQueue!=null?"频道":wantPlay?"暂停":"播放");
+        PlayerGlyph.apply(touchToggle,liveQueue!=null?CHANNELS:wantPlay?PAUSE:PLAY,liveQueue!=null?"频道列表":wantPlay?"暂停":"播放");
     }
     private static void enable(View v,boolean enabled){if(v!=null){v.setEnabled(enabled);v.setAlpha(enabled?1f:.52f);}}
     private void tapVideo(){
-        if(terminal||display==Display.NORMAL)return;
-        if(panel.getVisibility()==View.VISIBLE&&ready&&wantPlay&&video.isPlaying())panel.setVisibility(View.GONE);else reveal();
+        if(terminal)return;
+        if(panel.getVisibility()==View.VISIBLE&&ready&&wantPlay&&video.isPlaying())setControlsVisible(false);else reveal();
     }
     private void save(){if(ready&&!terminal){offset=position();if(!live)history.save(key,name,offset,duration,false);lastWrite=SystemClock.uptimeMillis();}}
     private void update(){screen(wantPlay);center.setText("已暂停");center.setVisibility(wantPlay||swipeHint!=null?View.GONE:View.VISIBLE);status.setText((wantPlay?"播放中":"已暂停")+(source==null||source.isEmpty()?"":"   ·   "+source));syncControls();}
-    private void reveal(){if(locked)return;panel.setVisibility(View.VISIBLE);hideAt=SystemClock.uptimeMillis()+4500;}
+    private void reveal(){if(locked)return;setControlsVisible(true);hideAt=SystemClock.uptimeMillis()+4500;}
     private void playback(boolean play){wantPlay=play;if(play)video.start();else{video.pause();save();}update();reveal();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){int key=e.getKeyCode();boolean toggle=key==23||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER||key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE||key==KeyEvent.KEYCODE_SPACE;
         boolean left=key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_MEDIA_REWIND,right=key==KeyEvent.KEYCODE_DPAD_RIGHT||key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
@@ -273,6 +286,8 @@ public final class PlayerActivity extends Activity {
             if(getCurrentFocus()==unlock&&toggle)return super.dispatchKeyEvent(e);
             if(e.getAction()==KeyEvent.ACTION_UP)showUnlock();return true;
         }
+        View focus=getCurrentFocus();
+        if(focus!=null&&focus.isClickable()&&(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER))return super.dispatchKeyEvent(e);
         if(liveQueue!=null){
             if(key==KeyEvent.KEYCODE_BACK)return super.dispatchKeyEvent(e);
 
@@ -303,7 +318,7 @@ public final class PlayerActivity extends Activity {
     private void applyChannel(){
         TvLive.Channel channel=liveQueue.channels.get(liveIndex);TvData.Link line=channel.lines.get(liveLine);
         name=channel.name;source=channel.group+" · 线路 "+(liveLine+1)+"/"+channel.lines.size();uri=line.url;
-        headers=TvData.headers(TvData.headerObject(line.raw));if(title!=null)title.setText(name);
+        headers=TvData.headers(TvData.headerObject(line.raw));if(title!=null)updateTitle();
     }
     private void tune(int channel,int line){liveIndex=channel;liveLine=line;lineTries=0;wantPlay=true;applyChannel();load(false);}
     private void collectGroups(){

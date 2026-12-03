@@ -93,7 +93,7 @@ public final class MainActivity extends Activity {
         if(tab==2){for(History.Entry e:history.all())result.add(new Row(FILM,e.name,e.detail(),e.uri));boolean empty=result.isEmpty();if(empty)result.add(cmd("library","去本机视频","选一部影片开始观看"));else result.add(0,cmd("manage_history","管理观看记录","批量删除或一键清空"));show(result,empty?"看过的影片会出现在这里。":"最近观看的影片排在前面。",focus);return;}
         if(tab==0){
             for(History.Entry e:history.all())if(!e.done&&e.position>0){result.add(new Row(FILM,"继续观看 · "+e.name,e.detail(),e.uri));break;}
-            if(!permitted()){result.add(cmd("access","读取本机影片","只读取视频，不更改或删除文件"));result.add(cmd("browse","浏览文件夹与 U 盘","也可以用系统文件选择器打开影片"));show(result,"允许读取后，这里会列出机顶盒收录的影片。",focus);return;}
+            if(!permitted()){result.add(cmd("access","读取本机影片","只读取视频，不更改或删除文件"));result.add(cmd("browse","浏览文件夹与 U 盘","也可以用系统文件选择器打开影片"));show(result,"允许读取后，这里会列出手机收录的影片。",focus);return;}
             if(catalog!=null){libraryRows(result,focus);return;}
         }
         rows.clear();adapter.notifyDataSetChanged();caption.setText("正在读取…");
@@ -121,7 +121,7 @@ public final class MainActivity extends Activity {
             case "access":if(Build.VERSION.SDK_INT>=23){if(asked&&!shouldShowRequestPermissionRationale(permission())){new AlertDialog.Builder(this).setTitle("允许读取视频").setMessage("可以在应用设置的「权限」里允许读取视频，也可以不授权，直接选择文件。").setPositiveButton("应用设置",(d,w)->{try{startActivityForResult(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())),ACCESS);}catch(ActivityNotFoundException ex){notice("此机顶盒没有应用设置入口");}}).setNegativeButton("选择文件",(d,w)->picker(false)).show();}else{asked=true;requestPermissions(new String[]{permission()},ACCESS);}}break;
             case "tree":picker(true);break;case "file":picker(false);break;}
     }
-    private void picker(boolean tree){Intent i=new Intent(tree?"android.intent.action.OPEN_DOCUMENT_TREE":Intent.ACTION_OPEN_DOCUMENT);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);if(!tree){i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/*");}try{startActivityForResult(i,tree?TREE:FILE);}catch(ActivityNotFoundException e){notice("机顶盒没有系统文件选择器，请从「文件夹与 U 盘」直接浏览。");}}
+    private void picker(boolean tree){Intent i=new Intent(tree?"android.intent.action.OPEN_DOCUMENT_TREE":Intent.ACTION_OPEN_DOCUMENT);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);if(!tree){i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/*");}try{startActivityForResult(i,tree?TREE:FILE);}catch(ActivityNotFoundException e){notice("没有可用的系统文件选择器，请从「文件夹与 U 盘」直接浏览。");}}
     private void play(String uri,String name){startActivityForResult(new Intent(this,PlayerActivity.class).putExtra("uri",uri).putExtra("name",name),WATCH);}
     private void notice(String msg){new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("知道了",null).show();}
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==ACCESS){catalog=null;render(true);}}

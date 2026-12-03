@@ -3,13 +3,13 @@
   "platforms": {
     "androidMobile": {
       "packageName": "cn.localvideo.mobile",
-      "version": "1.0.1",
-      "versionCode": 2,
+      "version": "1.0.2",
+      "versionCode": 3,
       "file": "LivingRoomCinema-Mobile.apk",
-      "size": 1775773,
-      "sha256": "ca3764becb7e9ad563c1cec6cea20c07c418dff5ac3af9e46e2544c12fed9faa",
-      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.1/LivingRoomCinema-Mobile.apk",
-      "notes": "默认竖屏普通播放，支持手动进入竖屏或横屏全屏；全屏新增触控锁定和解锁。"
+      "size": 1779869,
+      "sha256": "81256355db1a3d3aeeae2e7e0dccaa8f3ec59c4ef8546329047de32eda5675f9",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.2/LivingRoomCinema-Mobile.apk",
+      "notes": "播放器改用轻点唤出的常见图标控制栏，进度条、播放和跳转、竖屏 / 横屏全屏及触控锁定各有独立入口。"
     }
   }
 }

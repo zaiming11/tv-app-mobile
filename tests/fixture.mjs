@@ -13,7 +13,8 @@ http.createServer((req,res)=>{
   if(u.pathname==='/warehouse.json')return json({urls:[{name:'家庭测试仓库',url:'./config.json'}]});
   if(u.pathname==='/poster.png'){
     if(req.headers.referer!=='https://smoke.invalid/')return res.writeHead(403).end();
-    return fs.createReadStream(new URL('../app/src/main/res/drawable-xhdpi/icon.png',import.meta.url)).pipe(res.writeHead(200,{'Content-Type':'image/png'}));
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFYsAAAAASUVORK5CYII=','base64');
+    return res.writeHead(200,{'Content-Type':'image/png'}).end(png);
   }
   if(['/parse-chain.json','/web-sniff.json'].includes(u.pathname)){
     const sniff=u.pathname==='/web-sniff.json';
