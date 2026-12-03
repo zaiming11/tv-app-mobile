@@ -8,12 +8,16 @@ import static cn.localvideo.mobile.Ui.*;
 
 /** One 24 dp icon set for the playback overlay. All buttons have spoken labels. */
 final class PlayerGlyph extends Drawable {
-    enum Type { PLAY, PAUSE, REWIND, FORWARD, FULL, EXIT, LOCK, UNLOCK, CHANNELS, PREVIOUS, NEXT, SETTINGS }
+    enum Type { PLAY, PAUSE, REWIND, FORWARD, PORTRAIT_FULL, LANDSCAPE_FULL, LOCK, UNLOCK, CHANNELS, PREVIOUS, NEXT, SETTINGS }
     private final Type type;
     private final int size;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    PlayerGlyph(Context c,Type type){this.type=type;size=dp(c,24);p.setColor(INK);p.setStrokeWidth(1.8f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
-    static void apply(ImageView button,Type type,String label){button.setImageDrawable(new PlayerGlyph(button.getContext(),type));button.setContentDescription(label);button.setTooltipText(label);}
+    PlayerGlyph(Context c,Type type){this(c,type,false);}
+    PlayerGlyph(Context c,Type type,boolean selected){this.type=type;size=dp(c,24);p.setColor(selected?GOLD:INK);p.setStrokeWidth(1.8f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
+    static void apply(ImageView button,Type type,String label){apply(button,type,label,false);}
+    static void apply(ImageView button,Type type,String label,boolean selected){
+        button.setImageDrawable(new PlayerGlyph(button.getContext(),type,selected));button.setSelected(selected);button.setContentDescription(label);button.setTooltipText(label);
+    }
     @Override public int getIntrinsicWidth(){return size;}
     @Override public int getIntrinsicHeight(){return size;}
     @Override public void draw(Canvas c){
@@ -26,8 +30,10 @@ final class PlayerGlyph extends Drawable {
                 c.drawArc(4,4,20,20,-42,314,false,p);line(c,17,3,20,7,15,7);
                 if(type==Type.REWIND)c.restore();
                 p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(7.6f);p.setTypeface(Typeface.DEFAULT_BOLD);c.drawText("10",12,15,p);break;
-            case FULL:line(c,9,4,4,4,4,9);line(c,15,4,20,4,20,9);line(c,9,20,4,20,4,15);line(c,15,20,20,20,20,15);break;
-            case EXIT:line(c,4,9,9,9,9,4);line(c,20,9,15,9,15,4);line(c,4,15,9,15,9,20);line(c,20,15,15,15,15,20);break;
+            case PORTRAIT_FULL:case LANDSCAPE_FULL:
+                line(c,8,3,3,3,3,8);line(c,16,3,21,3,21,8);line(c,8,21,3,21,3,16);line(c,16,21,21,21,21,16);
+                p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(11);p.setTypeface(Typeface.DEFAULT_BOLD);
+                Paint.FontMetrics metrics=p.getFontMetrics();c.drawText(type==Type.PORTRAIT_FULL?"竖":"横",12,12-(metrics.ascent+metrics.descent)/2,p);break;
             case LOCK:case UNLOCK:
                 c.drawRoundRect(5,10,19,21,2,2,p); if(type==Type.LOCK)c.drawArc(8,3,16,14,180,180,false,p);else c.drawArc(11,3,20,14,180,180,false,p);
                 c.drawLine(12,14,12,17,p);break;

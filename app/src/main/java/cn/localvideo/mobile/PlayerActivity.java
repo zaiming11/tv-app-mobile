@@ -38,9 +38,9 @@ public final class PlayerActivity extends Activity {
     private Display display=Display.NORMAL;
     private FrameLayout root,frame,lockLayer;
     private LinearLayout toolbar,details;
-    private ImageView displayButton,lock;private TextView unlock;
+    private ImageView portraitFull,landscapeFull,lock;private TextView unlock;
     private View tapArea;
-    private boolean locked,modeMenuOpen;
+    private boolean locked;
     private AlertDialog.Builder pendingDialog;
     private final Runnable hideUnlock=()->{if(unlock!=null)unlock.setVisibility(View.GONE);};
     private SeekBar touchProgress; private LinearLayout touchControls;
@@ -71,7 +71,7 @@ public final class PlayerActivity extends Activity {
     private long hideAt,lastWrite,seekAt; private AlertDialog dialog;
     private final Runnable timeout=()->{if(active&&!ready&&!terminal)problem();};
     private final Runnable tick=new Runnable(){public void run(){if(!active||terminal)return;
-        if(ready){if(!dragging&&!swipeSeeking)renderPosition(position());if(!locked&&!modeMenuOpen&&!dragging&&!swipeSeeking&&wantPlay&&video.isPlaying()&&SystemClock.uptimeMillis()>hideAt)setControlsVisible(false);
+        if(ready){if(!dragging&&!swipeSeeking)renderPosition(position());if(!locked&&!dragging&&!swipeSeeking&&wantPlay&&video.isPlaying()&&SystemClock.uptimeMillis()>hideAt)setControlsVisible(false);
             if(video.isPlaying()&&SystemClock.uptimeMillis()-lastWrite>5000)save();}
         handler.postDelayed(this,500);
     }};
@@ -125,7 +125,8 @@ public final class PlayerActivity extends Activity {
         else if(liveQueue!=null){control(PREVIOUS,"上一台",()->changeChannel(-1));control(NEXT,"下一台",()->changeChannel(1));control(SETTINGS,"直播设置",this::toggleLiveOptions);}
         touchControls.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         lock=control(LOCK,"锁定屏幕",this::lockControls);
-        displayButton=control(FULL,"全屏模式",()->showDisplayMenu());
+        portraitFull=control(PORTRAIT_FULL,"竖屏全屏",()->toggleDisplay(Display.PORTRAIT));
+        landscapeFull=control(LANDSCAPE_FULL,"横屏全屏",()->toggleDisplay(Display.LANDSCAPE));
         toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.CENTER_VERTICAL);pad(toolbar,8,0);root.addView(toolbar,new FrameLayout.LayoutParams(-1,dp(this,56),Gravity.TOP));
         toolbar.addView(MobileNav.back(this,this::onBackPressed),dp(this,48),dp(this,48));
         toolbarTitle=text(this,"",18,INK,true);toolbarTitle.setSingleLine();toolbarTitle.setEllipsize(TextUtils.TruncateAt.END);pad(toolbarTitle,8,0);
@@ -197,16 +198,7 @@ public final class PlayerActivity extends Activity {
     private void updateTitle(){
         title.setText(name);toolbarTitle.setText(display==Display.NORMAL?(live?"电视直播":"播放"):name);
     }
-    private void showDisplayMenu(){
-        if(locked)return;
-        modeMenuOpen=true;PopupMenu menu=new PopupMenu(this,displayButton,Gravity.END);
-        menu.getMenu().add(1,1,0,"竖屏全屏").setCheckable(true).setChecked(display==Display.PORTRAIT);
-        menu.getMenu().add(1,2,1,"横屏全屏").setCheckable(true).setChecked(display==Display.LANDSCAPE);
-        menu.getMenu().setGroupCheckable(1,true,true);
-        if(display!=Display.NORMAL)menu.getMenu().add(0,3,2,"退出全屏");
-        menu.setOnMenuItemClickListener(item->{changeDisplay(item.getItemId()==1?Display.PORTRAIT:item.getItemId()==2?Display.LANDSCAPE:Display.NORMAL);return true;});
-        menu.setOnDismissListener(m->{modeMenuOpen=false;reveal();});menu.show();
-    }
+    private void toggleDisplay(Display target){changeDisplay(display==target?Display.NORMAL:target);}
     private void setControlsVisible(boolean visible){
         panel.setVisibility(visible&&!locked?View.VISIBLE:View.GONE);
         toolbar.setVisibility(!locked&&(display==Display.NORMAL||visible)?View.VISIBLE:View.GONE);
@@ -214,7 +206,8 @@ public final class PlayerActivity extends Activity {
     private void updateDisplayControls(){
         boolean full=display!=Display.NORMAL;
         lock.setVisibility(full?View.VISIBLE:View.GONE);
-        PlayerGlyph.apply(displayButton,full?EXIT:FULL,full?"切换或退出全屏":"全屏模式");
+        PlayerGlyph.apply(portraitFull,PORTRAIT_FULL,display==Display.PORTRAIT?"退出竖屏全屏":"竖屏全屏",display==Display.PORTRAIT);
+        PlayerGlyph.apply(landscapeFull,LANDSCAPE_FULL,display==Display.LANDSCAPE?"退出横屏全屏":"横屏全屏",display==Display.LANDSCAPE);
         lockLayer.setVisibility(locked?View.VISIBLE:View.GONE);unlock.setVisibility(View.GONE);
         frame.setImportantForAccessibility(locked?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         if(locked)setControlsVisible(false);
