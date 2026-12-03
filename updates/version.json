@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "platforms": {
+    "androidMobile": {
+      "packageName": "cn.localvideo.mobile",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "file": "LivingRoomCinema-Mobile.apk",
+      "size": 1775773,
+      "sha256": "a88b407b89940911c24417ed619cb4923559e096d42ba3e9b79a5c46f88fbd43",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.0/LivingRoomCinema-Mobile.apk",
+      "notes": "首版手机版：竖屏海报和底部导航、触屏播放与横屏直播、独立 Netlify 应用更新。"
+    }
+  }
+}

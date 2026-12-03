@@ -1,0 +1,13 @@
+build/
+output/
+*.p12
+*.jks
+local.properties
+
+# Local-only inputs (including the retired unlock file)
+/app/src/main/assets/catalog-access.sha256
+/AGENTS.md
+/*.private.md
+/.netlify/
+/.env
+*.apk

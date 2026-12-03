@@ -1,0 +1,9 @@
+<resources>
+    <color name="mobile_icon_background">#1C2A34</color>
+    <style name="MobileTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101A22</item>
+        <item name="android:colorAccent">#FFD48A</item>
+        <item name="android:statusBarColor">#101A22</item>
+        <item name="android:navigationBarColor">#101A22</item>
+    </style>
+</resources>
