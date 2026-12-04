@@ -17,15 +17,19 @@ $build=Join-Path $root 'build';$out=Join-Path $root $(if($Release){'output/relea
 $stage=Join-Path $build ([guid]::NewGuid().ToString('N'));New-Item -Type Directory -Force "$stage/gen","$stage/classes","$stage/dex"|Out-Null
 $main=Join-Path $root 'app/src/main';$java="$Jdk/bin/java.exe"
 Run $Aapt2 @('compile','--dir',"$main/res",'-o',"$stage/res.zip")
-Run $Aapt2 @('link','-o',"$stage/base.apk",'-I',$PlatformJar,'--manifest',"$main/AndroidManifest.xml",'--java',"$stage/gen","$stage/res.zip")
+$media=& "$PSScriptRoot/media3-deps.ps1" -Cache "$build/media3-artifacts" -Stage "$stage/media3" -Aapt2 $Aapt2
+$overlays=@();foreach($res in $media.Resources+@("$stage/res.zip")){$overlays+=@('-R',$res)}
+Run $Aapt2 (@('link','-o',"$stage/base.apk",'-I',$PlatformJar,'--manifest',"$main/AndroidManifest.xml",'--java',"$stage/gen",'--auto-add-overlay','--extra-packages',($media.Packages -join ':'))+$overlays)
 $src=@(Get-ChildItem "$main/java","$stage/gen" -Recurse -Filter '*.java'|ForEach-Object FullName)
-Run "$Jdk/bin/javac.exe" (@('-J-Duser.language=en','-encoding','UTF-8','--release','8','-Xlint:-options','-classpath',$PlatformJar,'-d',"$stage/classes")+$src)
+Run "$Jdk/bin/javac.exe" (@('-J-Duser.language=en','-encoding','UTF-8','--release','8','-Xlint:-options','-classpath',((@($PlatformJar)+$media.Jars)-join ';'),'-d',"$stage/classes")+$src)
 Run "$Jdk/bin/jar.exe" @('cf',"$stage/classes.jar",'-C',"$stage/classes",'.')
-Run $java @('-cp',$D8Jar,'com.android.tools.r8.D8','--min-api','29','--lib',$PlatformJar,'--output',"$stage/dex","$stage/classes.jar")
+Run $java (@('-cp',$D8Jar,'com.android.tools.r8.D8','--min-api','29','--lib',$PlatformJar,'--output',"$stage/dex","$stage/classes.jar")+$media.Jars)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::Open("$stage/base.apk",[IO.Compression.ZipArchiveMode]::Update)
 try {
-  [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$stage/dex/classes.dex",'classes.dex')|Out-Null
+  foreach($dex in (Get-ChildItem -LiteralPath "$stage/dex" -Filter 'classes*.dex' -File)){
+    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$dex.FullName,$dex.Name)|Out-Null
+  }
   # aapt2 on some Windows installations emits backslashes in asset entry names.
   # Normalize explicitly so Android's AssetManager finds nested Spider files.
   $assets=(Resolve-Path "$main/assets").Path

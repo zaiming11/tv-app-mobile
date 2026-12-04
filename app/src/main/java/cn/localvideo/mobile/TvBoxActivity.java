@@ -44,7 +44,7 @@ public final class TvBoxActivity extends Activity {
     private ListView list;private TextView heading,subtitle;private LinearLayout splitRows;private TvSectionRail settingsRail;private TvHomeView deck;private Screen screen;private BaseAdapter adapter;
     private int nav,generation;private Future<?> pending;private SharedPreferences prefs;private TvEngine engine;
     private TvSources.Loaded rootConfig,activeConfig;private Site site;private String rootLocator="",activeLocator="";
-    private History localHistory,onlineHistory;private Runnable nextEpisode;
+    private History localHistory,onlineHistory;
     private ArrayList<TvLive.Feed> liveFeeds,bundledLiveFeeds;
     static final String TV_PREFS="tvbox", LAST_LIVE="lastLiveChannel";
     private TvCatalog catalog;private TvUpdates updates;private TvUpdates.Release release;private boolean checkedUpdates,downloaded;private Future<?> automatic;private String resourceName="",activeName="";
@@ -430,7 +430,7 @@ public final class TvBoxActivity extends Activity {
     private void detail(TvSources.Loaded source,Site s,String id,String title,Media fallback,boolean stack){
         load(title,"正在读取影片资料和播放线路…",stack,()->vod(source,s,id),v->{
             ArrayList<Line> lines=episodes(v);if(lines.isEmpty())throw new IOException("站点没有返回可播放的剧集，可以尝试其他站点。");
-            int selected=0;String remembered=prefs.getString("line:"+historyKey(source.locator,s.key,id,0,0),"");
+            int selected=0;String remembered=prefs.getString("line:"+TvEpisodeQueue.historyKey(source.locator,s.key,id,0,0),"");
             for(int i=0;i<lines.size();i++)if(lines.get(i).name.equals(remembered)){selected=i;break;}
             draw(detailPage(source,s,id,first(clean(v.optString("vod_name")),title),v,fallback,lines,selected,TvHomeView.FIRST_FILM),true);
         },()->detail(source,s,id,title,fallback,false));
@@ -440,7 +440,7 @@ public final class TvBoxActivity extends Activity {
         String remarks=clean(vod.optString("vod_remarks"));model.source="站点 · "+s.name+(remarks.isEmpty()?"":"    ·    "+remarks);
         model.description=first(clean(vod.optString("vod_content")),"暂无简介");model.hero=poster(source,s,vod,fallback);
         model.categoriesTitle="播放线路";Line l=lines.get(selection);model.itemsTitle="剧集  ·  "+l.items.size()+" 集";
-        String lineKey="line:"+historyKey(source.locator,s.key,id,0,0);
+        String lineKey="line:"+TvEpisodeQueue.historyKey(source.locator,s.key,id,0,0);
         for(int i=0;i<lines.size();i++){final int j=i;Line line=lines.get(i);model.categories.add(new TvHomeView.Card(line.name,"",()->{
             prefs.edit().putString(lineKey,line.name).apply();draw(detailPage(source,s,id,title,vod,fallback,lines,j,TvHomeView.FIRST_CATEGORY+j),true);
         },null,i==selection));}
@@ -449,33 +449,18 @@ public final class TvBoxActivity extends Activity {
             Map<String,History.Entry> watched=new HashMap<>();for(History.Entry h:onlineHistory.all())watched.put(h.uri,h);
             model.films.clear();
             for(int i=0;i<l.items.size();i++){
-                final int ep=i;Episode item=l.items.get(i);String key=historyKey(source.locator,s.key,id,selection,i);History.Entry h=watched.get(key);
-                model.films.add(new TvHomeView.Card(item.name,h==null?"":h.detail(),()->chooseEpisode(source,s,id,title,l,selection,item,ep,model.hero,true)));
+                final int ep=i;Episode item=l.items.get(i);String key=TvEpisodeQueue.historyKey(source.locator,s.key,id,selection,i);History.Entry h=watched.get(key);
+                model.films.add(new TvHomeView.Card(item.name,h==null?"":h.detail(),()->chooseEpisode(source,s,id,title,lines,selection,ep,model.hero,true)));
             }
         };
         return page;
     }
-    private void chooseEpisode(TvSources.Loaded source,Site s,String id,String title,Line l,int lineIndex,Episode ep,int epIndex,Media art,boolean stack){
-        final String name=title+" · "+ep.name;
-        load(name,"正在获取播放地址…",stack,()->engine.playback(source.locator,source.config,s,l,ep,pluginEnabled(source,s)),m->{
-            String key=historyKey(source.locator,s.key,id,lineIndex,epIndex);
-            JSONObject recipe=new JSONObject().put("cfg",source.locator).put("site",s.key).put("siteName",s.name).put("lineName",l.name).put("id",id).put("line",lineIndex).put("flag",l.flag).put("ep",epIndex).put("epName",ep.name);
-            saveRecipe(key,recipe,art);Runnable after=epIndex+1>=l.items.size()?null:()->chooseEpisode(source,s,id,title,l,lineIndex,l.items.get(epIndex+1),epIndex+1,art,true);
-            play(m,name,key,false,after,s.name+" / "+l.name);
-        },()->chooseEpisode(source,s,id,title,l,lineIndex,ep,epIndex,art,false));
+    private void chooseEpisode(TvSources.Loaded source,Site s,String id,String title,ArrayList<Line> lines,int lineIndex,int epIndex,Media art,boolean stack){
+        TvEpisodeQueue queue=new TvEpisodeQueue(this,engine,source,s,id,title,lines,lineIndex,pluginEnabled(source,s),art);
+        load(queue.name(epIndex),"正在获取播放地址…",stack,()->queue.tryLines(epIndex,null,new BitSet()),this::playEpisode,
+            ()->chooseEpisode(source,s,id,title,lines,lineIndex,epIndex,art,false));
     }
-    private static String historyKey(String locator,String site,String id,int line,int episode){try{return TvEngine.hash(locator+"\n"+site+"\n"+id+"\n"+line+"\n"+episode);}catch(Exception e){throw new IllegalStateException(e);}}
-    private JSONObject recipes(){
-        try{return new JSONObject(prefs.getString("recipes","{}"));}catch(JSONException e){return new JSONObject();}
-    }
-    private void saveRecipe(String key,JSONObject recipe,Media art){
-        try{
-            if(art!=null)recipe.put("art",new JSONObject().put("url",art.url).put("headers",art.headers));
-            JSONObject old=recipes(),next=new JSONObject().put(key,recipe);
-            for(History.Entry e:onlineHistory.all()){if(next.length()>=400)break;if(!key.equals(e.uri)&&old.has(e.uri))next.put(e.uri,old.opt(e.uri));}
-            prefs.edit().putString("recipes",next.toString()).apply();
-        }catch(JSONException ignored){} // Artwork/history should not prevent playing an episode.
-    }
+    private JSONObject recipes(){return TvEpisodeQueue.recipes(prefs);}
     private static Media savedPoster(JSONObject recipe){
         JSONObject art=recipe.optJSONObject("art");if(art==null)return null;
         String url=http(art.optString("url"),"");return url.isEmpty()?null:new Media(url,headerObject(art));
@@ -555,19 +540,36 @@ public final class TvBoxActivity extends Activity {
             }).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());dialog.show();
     }
-    private static final class ResumeMedia {
-        final Media video,art;
-        ResumeMedia(Media video,Media art){this.video=video;this.art=art;}
-    }
     private void resume(History.Entry h,JSONObject r,boolean stack){load(h.name,"正在重新获取这集的播放地址…",stack,()->{
+        EpisodeCache cache=EpisodeCache.get(this);Media offline=cache.offlineMedia(h.uri);
+        if(offline!=null&&!cache.connected())return null;
+        try{return resolveResume(h,r);}catch(Exception e){if(offline==null||Thread.currentThread().isInterrupted())throw e;return null;}
+    },item->{
+        if(item!=null)playEpisode(item);
+        else {
+            Media offline=EpisodeCache.get(this).offlineMedia(h.uri);if(offline==null)throw new IOException("缓存已被删除。");
+            startActivityForResult(player(offline,h.name,h.uri,false,"离线缓存"),PLAYER);
+        }
+    },()->resume(h,r,false));}
+    private TvEpisodeQueue.Attempt resolveResume(History.Entry h,JSONObject r)throws Exception{
         TvSources.Loaded source=TvSources.load(this,engine,r.getString("cfg"));Site s=null;for(Site x:source.config.sites)if(x.key.equals(r.optString("site"))){s=x;break;}
-        if(s==null)throw new IOException("原站点已不在配置中。请重新选片。");JSONObject v=vod(source,s,r.getString("id"));ArrayList<Line> lines=episodes(v);
-        int li=r.getInt("line"),ei=r.getInt("ep");String flag=r.optString("flag"),name=r.optString("epName");Line line=li>=0&&li<lines.size()?lines.get(li):null;
-        if(line==null||!line.flag.equals(flag))for(Line x:lines)if(x.flag.equals(flag)){line=x;break;}
-        if(line==null||!line.flag.equals(flag))throw new IOException("原播放线路已改变，请重新选集。");Episode ep=ei>=0&&ei<line.items.size()?line.items.get(ei):null;
-        if(ep==null||!ep.name.equals(name))for(Episode x:line.items)if(x.name.equals(name)){ep=x;break;}
-        if(ep==null||!ep.name.equals(name))throw new IOException("原剧集已改变，请重新选集。");return new ResumeMedia(engine.playback(source.locator,source.config,s,line,ep,pluginEnabled(source,s)),savedPoster(r)==null?poster(source,s,v,null):null);
-    },m->{if(m.art!=null)saveRecipe(h.uri,r,m.art);play(m.video,h.name,h.uri,false,null,first(r.optString("siteName"),"TVBox")+" / "+first(r.optString("lineName"),r.optString("flag")));},()->resume(h,r,false));}
+        if(s==null)throw new IOException("原站点已不在配置中。请重新选片。");
+        String id=r.getString("id");JSONObject v=vod(source,s,id);ArrayList<Line> lines=episodes(v);
+        int li=r.getInt("line"),ei=r.getInt("ep");String flag=r.optString("flag"),episodeName=r.optString("epName");
+        if(li<0||li>=lines.size()||!lines.get(li).flag.equals(flag)){
+            li=-1;for(int i=0;i<lines.size();i++)if(lines.get(i).flag.equals(flag)){li=i;break;}
+        }
+        if(li<0)throw new IOException("原播放线路已改变，请重新选集。");
+        Line line=lines.get(li);
+        if(ei<0||ei>=line.items.size()||!line.items.get(ei).name.equals(episodeName)){
+            ei=-1;for(int i=0;i<line.items.size();i++)if(line.items.get(i).name.equals(episodeName)){ei=i;break;}
+        }
+        if(ei<0)throw new IOException("原剧集已改变，请重新选集。");
+        String suffix=" · "+episodeName,fallback=h.name.endsWith(suffix)?h.name.substring(0,h.name.length()-suffix.length()):h.name;
+        Media art=savedPoster(r);if(art==null)art=poster(source,s,v,null);
+        TvEpisodeQueue queue=new TvEpisodeQueue(this,engine,source,s,id,first(clean(v.optString("vod_name")),fallback),lines,li,pluginEnabled(source,s),art);
+        return queue.tryLines(ei,h.uri,new BitSet());
+    }
     private void live(boolean focus){
         List<TvLive.Feed> feeds=new ArrayList<>(liveFeeds);
         List<Link> fallback=activeConfig==null?Collections.emptyList():new ArrayList<>(activeConfig.config.lives);
@@ -639,8 +641,17 @@ public final class TvBoxActivity extends Activity {
         saveLiveFeeds();if(!back.isEmpty())back.pop();Screen updated=liveSettings();updated.selected=liveFeeds.isEmpty()?0:index+(liveFeeds.size()<TvLive.MAX_FEEDS?2:1);draw(updated,true);
     }
     private void watchChannel(Link ch,boolean stack){load(ch.name,"正在打开频道…",stack,()->engine.prepare(new Media(ch.url,headerObject(ch.raw)),""),m->play(m,ch.name,null,true),()->watchChannel(ch,false));}
-    private void play(Media m,String name,String key,boolean live){play(m,name,key,live,null,"");}
-    private void play(Media m,String name,String key,boolean live,Runnable after,String source){nextEpisode=after;Intent p=new Intent(this,PlayerActivity.class).putExtra("uri",m.url).putExtra("name",name).putExtra("headers",m.headers.toString()).putExtra("live",live).putExtra("next",after!=null).putExtra("source",source);if(key!=null)p.putExtra("key",key);startActivityForResult(p,PLAYER);}
+    private Intent player(Media m,String name,String key,boolean live,String source){
+        Intent intent=new Intent(this,PlayerActivity.class).putExtra("uri",m.url).putExtra("name",name).putExtra("headers",m.headers.toString()).putExtra("live",live).putExtra("source",source);
+        if(key!=null)intent.putExtra("key",key);return intent;
+    }
+    private void play(Media m,String name,String key,boolean live){startActivityForResult(player(m,name,key,live,""),PLAYER);}
+    private void playEpisode(TvEpisodeQueue.Attempt selected){
+        TvEpisodeQueue queue=selected.queue;TvEpisodeQueue.Resolved episode=selected.episode;
+        queue.remember(prefs,onlineHistory,episode);TvEpisodeQueue.publish(queue);
+        startActivityForResult(player(episode.media,episode.name,episode.key,false,queue.sourceLabel)
+            .putExtra(TvEpisodeQueue.EXTRA_QUEUE,queue.id).putExtra(TvEpisodeQueue.EXTRA_INDEX,episode.index).putExtra(TvEpisodeQueue.EXTRA_TRIED,selected.tried.toByteArray()),PLAYER);
+    }
 
     private Screen catalogPage(){return catalogPage("");}
     private Screen catalogPage(String message){ArrayList<Entry> out=new ArrayList<>();
@@ -806,7 +817,7 @@ public final class TvBoxActivity extends Activity {
     },()->chooseWarehouse(url,title,false));}
     private void useConfig(TvSources.Loaded cfg,String label){activeConfig=cfg;activeLocator=cfg.locator;activeName=label;site=null;keepSelection();changedHome(true);}
     // A deliberate site selection replaces the extra confirmation dialog; browsing a config alone does not select code.
-    private static String pluginChoiceKey(TvSources.Loaded source,Site s){return "plugin-site:"+historyKey(source.locator,s.key,"",0,0);}
+    private static String pluginChoiceKey(TvSources.Loaded source,Site s){return "plugin-site:"+TvEpisodeQueue.historyKey(source.locator,s.key,"",0,0);}
     private static String pluginDefinition(Site s){
         try{return TvEngine.hash(s.value.toString());}catch(Exception e){throw new IllegalStateException(e);}
     }
@@ -840,10 +851,10 @@ public final class TvBoxActivity extends Activity {
     },()->importedFolder(uri,false));}
     @Override public void onRequestPermissionsResult(int request,String[] p,int[] g){super.onRequestPermissionsResult(request,p,g);if(request==STORAGE)importOptions(false);}
     @Override protected void onActivityResult(int req,int code,Intent intent){super.onActivityResult(req,code,intent);
-        if(req==PLAYER){if(nav==3&&screen!=null&&!screen.rows.isEmpty())focusRows();Runnable after=nextEpisode;nextEpisode=null;
+        if(req==PLAYER){if(nav==3&&screen!=null&&!screen.rows.isEmpty())focusRows();
             if(screen!=null&&screen.home==null&&screen.rows.isEmpty()&&!back.isEmpty())draw(back.pop(),true);
-            else if(screen!=null&&(screen.historyPage||screen.home!=null&&screen.home.showStructure)){remember();draw(screen,true);}
-            if(code==PlayerActivity.NEXT_EPISODE&&after!=null)after.run();return;
+            else if(screen!=null&&screen.home!=null&&(screen.historyPage||screen.home.showStructure||screen.home.detail)){remember();draw(screen,true);}
+            return;
         }
         if(req==LOCAL){
             boolean manage=code==MainActivity.MANAGE_HISTORY;

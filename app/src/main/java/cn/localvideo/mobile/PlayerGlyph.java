@@ -8,7 +8,7 @@ import static cn.localvideo.mobile.Ui.*;
 
 /** One 24 dp icon set for the playback overlay. All buttons have spoken labels. */
 final class PlayerGlyph extends Drawable {
-    enum Type { PLAY, PAUSE, REWIND, FORWARD, PORTRAIT_FULL, LANDSCAPE_FULL, LOCK, UNLOCK, CHANNELS, PREVIOUS, NEXT, SETTINGS }
+    enum Type { PLAY, PAUSE, REWIND, FORWARD, PORTRAIT_FULL, LANDSCAPE_FULL, LOCK, UNLOCK, CHANNELS, PREVIOUS, NEXT, SETTINGS, DOWNLOAD, DOWNLOADED }
     private final Type type;
     private final int size;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -41,6 +41,10 @@ final class PlayerGlyph extends Drawable {
                 for(int i=0;i<3;i++){int y=6+6*i;c.drawCircle(5,y,.8f,p);c.drawLine(9,y,20,y,p);}break;
             case PREVIOUS:line(c,13,5,6,12,13,19);c.drawLine(17,6,17,18,p);break;
             case NEXT:line(c,11,5,18,12,11,19);c.drawLine(7,6,7,18,p);break;
+            case DOWNLOAD:case DOWNLOADED:
+                line(c,4,16,4,20,20,20,20,16);
+                if(type==Type.DOWNLOADED)line(c,7,11,10.5f,14.5f,17,7);
+                else {c.drawLine(12,4,12,15,p);line(c,8,11,12,15,16,11);}break;
             case SETTINGS:
                 c.drawLine(4,7,20,7,p);c.drawLine(4,17,20,17,p);p.setStyle(Paint.Style.FILL);c.drawCircle(9,7,2.4f,p);c.drawCircle(15,17,2.4f,p);break;
         }

@@ -1,0 +1,8 @@
+Media3, AndroidX, Guava and Kotlin are Apache License, Version 2.0 components.
+The exact Android and Java artifacts shipped with this app are listed in tools/media3-lock.json.
+
+Media3 and AndroidX: Copyright The Android Open Source Project.
+Media3: https://github.com/androidx/media/tree/1.8.1
+AndroidX: https://android.googlesource.com/platform/frameworks/support/
+Guava: Copyright Google LLC. https://github.com/google/guava
+Kotlin: Copyright JetBrains s.r.o. and Kotlin Programming Language contributors. https://github.com/JetBrains/kotlin
