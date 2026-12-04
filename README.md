@@ -42,4 +42,4 @@ node .\tools\stage-release.mjs '本次更新说明'
 2. 将 `output/netlify` 作为静态目录部署到手机版 Netlify 站点 `livingroom-cinema-mobile`。首次下载与应用内更新使用同一个 APK；不能把其他应用的发布目录部署到该站点。
 3. 发布后核对线上 `/updates/version.json` 的 `androidMobile` 条目，以及下载 APK 的大小和 SHA-256 是否与本地一致。发布签名和密码不可提交到仓库；请单独备份。
 
-应用在「更多 → 应用更新」默认先检查 Netlify，GitHub Releases 可作为备用。下载后核对大小、SHA-256、包名、版本和签名，最终由 Android 系统提示确认安装。点播和直播源目录仍沿用原电视版的共享 Netlify 目录，不受 APK 更新站点影响。
+应用在「更多 → 应用更新」默认先检查 Netlify，GitHub Releases 可作为备用。自动检查默认开启：启动时及每 30 分钟前台运行期间查询新版本，播放时不弹窗。弹窗显示更新说明，可选择「更新」「忽略」（仅此版本）或「稍后提醒」（24 小时后）。下载后核对大小、SHA-256、包名、版本和签名，最终由 Android 系统提示确认安装。点播和直播源目录仍沿用原电视版的共享 Netlify 目录，不受 APK 更新站点影响。

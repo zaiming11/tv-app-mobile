@@ -32,6 +32,15 @@ final class TvUpdates {
     interface Progress {void update(long bytes,long total);}
     PackageInfo installed()throws Exception{return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(),PackageManager.GET_SIGNATURES);}
     boolean automatic(){return prefs.getBoolean("auto",true);}void automatic(boolean v){prefs.edit().putBoolean("auto",v).apply();}
+    static final long REMINDER_DELAY_MS=24*60*60*1000L;
+    boolean ignored(Release r){return prefs.getInt("ignoredUpdateCode",0)==r.code;}
+    void ignore(Release r){prefs.edit().putInt("ignoredUpdateCode",r.code).apply();}
+    long reminderDelay(Release r){
+        if(prefs.getInt("remindUpdateCode",0)!=r.code)return 0;
+        long remaining=prefs.getLong("remindUpdateAt",0)-System.currentTimeMillis();
+        return remaining>0&&remaining<=REMINDER_DELAY_MS?remaining:0;
+    }
+    void remindLater(Release r){prefs.edit().putInt("remindUpdateCode",r.code).putLong("remindUpdateAt",System.currentTimeMillis()+REMINDER_DELAY_MS).apply();}
     boolean github(){return prefs.getBoolean("github",false);}void github(boolean v){prefs.edit().putBoolean("github",v).apply();}
     String mode(){return prefs.getString("mode","auto");}String mirror(){return prefs.getString("mirror","");}
     void network(String mode,String prefix)throws Exception{

@@ -10,6 +10,9 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -47,7 +50,13 @@ public final class TvBoxActivity extends Activity {
     private History localHistory,onlineHistory;
     private ArrayList<TvLive.Feed> liveFeeds,bundledLiveFeeds;
     static final String TV_PREFS="tvbox", LAST_LIVE="lastLiveChannel";
-    private TvCatalog catalog;private TvUpdates updates;private TvUpdates.Release release;private boolean checkedUpdates,downloaded;private Future<?> automatic;private String resourceName="",activeName="";
+    private TvCatalog catalog;private TvUpdates updates;private TvUpdates.Release release,automaticOffer;private boolean checkedUpdates,downloaded;
+    private static final long UPDATE_INTERVAL_MS=30*60*1000L;
+    private final Handler updateHandler=new Handler(Looper.getMainLooper());
+    private final Runnable updateTick=this::runAutomaticUpdates;
+    private Future<?> automatic;private boolean resumed;private long nextUpdateCheck;
+    private int automaticGeneration,updateRevision;private AlertDialog updatePrompt;
+    private String resourceName="",activeName="";
 
     private static final int HOME_FILM_LIMIT=18;
     private static final class Entry {
@@ -57,7 +66,7 @@ public final class TvBoxActivity extends Activity {
         Entry(String s,String n,String d,Runnable a,Media art,Callable<Media> alternate){symbol=s;name=n;detail=d;action=a;this.art=art;this.alternate=alternate;}
     }
     private static final class Screen {
-        final String title,subtitle;final ArrayList<Entry> rows;int selected,listAnchor=-1,listTop;TvHomeView.Model home;TvHomeView.Position position;boolean historyPage,searchWorkspace,wideSearch,railFocus;int settingsGroup=-1;Set<String> markedHistory;Runnable refresh;
+        final String title,subtitle;final ArrayList<Entry> rows;int selected,listAnchor=-1,listTop;TvHomeView.Model home;TvHomeView.Position position;boolean historyPage,searchWorkspace,wideSearch,railFocus;int settingsGroup=-1,updatePageRevision=-1;Set<String> markedHistory;Runnable refresh;
         Screen(String t,String d,Entry... rows){this(t,d,new ArrayList<>(Arrays.asList(rows)));}
         Screen(String t,String d,ArrayList<Entry> rows){title=t;subtitle=d;this.rows=rows;}
     }
@@ -96,7 +105,6 @@ public final class TvBoxActivity extends Activity {
         list=new ListView(this);list.setFocusable(true);list.setId(View.generateViewId());list.setCacheColorHint(0);list.setSelector(Ui.selector(this));list.setDivider(null);list.setDividerHeight(dp(this,8));list.setItemsCanFocus(false);column.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         adapter=new Rows();list.setAdapter(adapter);list.setOnItemClickListener((p,v,i,id)->{if(i>=0&&i<screen.rows.size()){screen.selected=i;screen.rows.get(i).action.run();}});
         arrange();shell.requestFocus();enter(0,false);
-        if(updates.automatic())automatic=io.submit(()->{try{TvUpdates.Release r=updates.check();runOnUiThread(()->{if(!checkedUpdates){release=r;checkedUpdates=true;}});}catch(Exception ignored){}});
     }
     private void arrange(){
         boolean rail=wide(this);shell.setOrientation(rail?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
@@ -143,6 +151,13 @@ public final class TvBoxActivity extends Activity {
     }
     private void focusList(){if(screen!=null&&!screen.rows.isEmpty())list.requestFocusFromTouch();else navigation.item(nav).requestFocus();}
     private void draw(Screen s,boolean focus){
+        if(s.updatePageRevision>=0&&s.updatePageRevision!=updateRevision){
+            Screen fresh=updatePage();fresh.selected=s.selected;fresh.listAnchor=s.listAnchor;fresh.listTop=s.listTop;fresh.railFocus=s.railFocus;
+            s=fresh;
+        }
+        drawScreen(s,focus);
+    }
+    private void drawScreen(Screen s,boolean focus){
         final int ticket=++drawing;
         if(!focus&&getCurrentFocus()!=null&&(getCurrentFocus()==list||settingsRail.hasFocus()||deck.hasFocus()))navigation.item(nav).requestFocus();
         if(nav==4&&s.settingsGroup<0)s.settingsGroup=screen==null?0:Math.max(0,screen.settingsGroup);
@@ -803,17 +818,93 @@ public final class TvBoxActivity extends Activity {
             resourceName=label;apply(cfg);
             changedHome(true);
         },()->configure(locator,change,false));}
+    @Override protected void onResume(){super.onResume();resumed=true;scheduleUpdateTick(0);}
+    @Override protected void onPause(){resumed=false;updateHandler.removeCallbacks(updateTick);super.onPause();}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)scheduleUpdateTick(0);}
+    private void scheduleUpdateTick(long delay){
+        updateHandler.removeCallbacks(updateTick);
+        if(resumed&&!isFinishing()&&updates.automatic())updateHandler.postDelayed(updateTick,delay);
+    }
+    private void runAutomaticUpdates(){
+        if(!resumed||isFinishing()||!updates.automatic())return;
+        if(updatePrompt!=null)return; // Recheck when the dialog closes, not behind the user's choice.
+        if(hasWindowFocus()&&pending==null&&screen!=null&&screen.updatePageRevision>=0&&screen.updatePageRevision!=updateRevision){
+            remember();draw(screen,true);
+        }
+        long now=SystemClock.elapsedRealtime();
+        if(automatic==null&&now>=nextUpdateCheck){
+            nextUpdateCheck=now+UPDATE_INTERVAL_MS;
+            final int ticket=++automaticGeneration;
+            automatic=io.submit(()->{
+                TvUpdates.Release result=null;boolean success=false;
+                try{result=updates.check();success=true;}catch(Exception ignored){/* Keep existing update info on an automatic network failure. */}
+                final TvUpdates.Release found=result;final boolean checked=success;
+                runOnUiThread(()->{
+                    if(ticket!=automaticGeneration||isFinishing())return;
+                    automatic=null;
+                    if(checked){acceptUpdateResult(found);automaticOffer=found;}
+                    scheduleUpdateTick(0);
+                });
+            });
+        }
+        long wait=Math.max(1,nextUpdateCheck-now);
+        if(automaticOffer!=null&&!updates.ignored(automaticOffer)){
+            long reminder=updates.reminderDelay(automaticOffer);
+            if(reminder>0)wait=Math.min(wait,reminder);
+            else if(hasWindowFocus()&&automatic==null){
+                if(pending!=null||getCurrentFocus() instanceof EditText)wait=Math.min(wait,2000);
+                else showUpdatePrompt(automaticOffer);
+            }
+        }
+        scheduleUpdateTick(wait);
+    }
+    private void acceptUpdateResult(TvUpdates.Release next){
+        downloaded=downloaded&&release!=null&&next!=null&&release.code==next.code&&release.sha.equals(next.sha);
+        release=next;checkedUpdates=true;updateRevision++;
+    }
+    private void stopAutomaticCheck(){
+        automaticGeneration++;
+        if(automatic!=null){automatic.cancel(true);automatic=null;}
+        automaticOffer=null;
+        nextUpdateCheck=SystemClock.elapsedRealtime()+UPDATE_INTERVAL_MS;
+        scheduleUpdateTick(UPDATE_INTERVAL_MS);
+    }
+    private void showUpdatePrompt(TvUpdates.Release r){
+        String notes=r.spec.optString("notes","").trim();
+        if(notes.length()>600)notes=notes.substring(0,600).trim()+"…";
+        if(notes.isEmpty())notes="发布方未提供更新说明。";
+        final boolean ready=downloaded;
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("发现新版 "+r.version)
+            .setMessage(notes+"\n\n"+(ready?"更新包已下载。选择「更新」进入系统安装确认。":"选择「更新」开始下载，下载后由你确认安装。"))
+            .setNeutralButton("忽略",(d,w)->updates.ignore(r))
+            .setNegativeButton("稍后提醒",(d,w)->updates.remindLater(r))
+            .setPositiveButton("更新",(d,w)->{
+                if(nav!=4||screen==null||screen.settingsGroup!=UPDATE_GROUP)openSettingsGroup(UPDATE_GROUP);
+                if(screen==null||screen.updatePageRevision<0)next(updatePage());
+                if(ready)installUpdate(r,true);else downloadUpdate(r,true);
+            }).create();
+        dialog.setOnCancelListener(d->updates.remindLater(r));
+        dialog.setOnDismissListener(d->{if(updatePrompt==dialog)updatePrompt=null;scheduleUpdateTick(0);});
+        updatePrompt=dialog;dialog.show();
+        if(!shell.isInTouchMode())dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+    }
     private Screen updatePage(){
         ArrayList<Entry> rows=new ArrayList<>();String version="";try{version="当前版本 "+updates.installed().versionName+"。";}catch(Exception ignored){}
-        String status=release!=null?"可更新到 "+release.version+"。":checkedUpdates?"当前渠道没有可用的手机版更新。":"";
+        String status=release!=null?(downloaded?"已下载 "+release.version+"，请选择「安装更新」。":"可更新到 "+release.version+"。"):checkedUpdates?"当前渠道没有可用的手机版更新。":"";
         rows.add(action("检查更新","只检查客厅影院手机版",()->checkUpdate(true)));
         if(release!=null){TvUpdates.Release r=release;rows.add(action(downloaded?"安装更新":"下载手机版更新",r.version,()->{if(downloaded)installUpdate(r,true);else downloadUpdate(r,true);}));}
         rows.add(action("更新来源",updates.github()?"优先 GitHub Releases":"优先 Netlify（默认）",()->next(updateChannels())));
         if(updates.github())rows.add(action("GitHub 下载线路",updates.mode().equals("direct")?"直连":updates.mode().equals("custom")?"自定义镜像":"自动镜像，失败后直连",()->next(updateNetwork())));
-        rows.add(action(updates.automatic()?"启动检查：开":"启动检查：关","按确定切换，不会自动安装。",()->{updates.automatic(!updates.automatic());draw(updatePage(),true);}));
-        return new Screen("应用更新",version+status,rows);
+        rows.add(action(updates.automatic()?"自动检查：开":"自动检查：关","启动及前台运行时检查，不会自动下载或安装。",()->{
+            boolean enabled=!updates.automatic();updates.automatic(enabled);stopAutomaticCheck();
+            if(enabled){nextUpdateCheck=0;scheduleUpdateTick(0);}draw(updatePage(),true);
+        }));
+        Screen page=new Screen("应用更新",version+status,rows);page.settingsGroup=UPDATE_GROUP;page.updatePageRevision=updateRevision;return page;
     }
-    private void resetUpdate(){if(automatic!=null)automatic.cancel(true);checkedUpdates=false;downloaded=false;release=null;}
+    private void resetUpdate(){
+        stopAutomaticCheck();checkedUpdates=false;downloaded=false;release=null;updateRevision++;
+        nextUpdateCheck=0;scheduleUpdateTick(0);
+    }
     private Screen updateChannels(){return new Screen("更新来源","只识别手机版更新；首选来源没有可用版本时尝试另一个。",
         action("Netlify 优先","先读取 LocalVideo 的共享清单",()->setUpdateChannel(false)),action("GitHub Releases 优先","先读取客厅影院手机版的发布页",()->setUpdateChannel(true)));}
     private void setUpdateChannel(boolean github){updates.github(github);resetUpdate();if(!back.isEmpty())back.pop();draw(updatePage(),true);}
@@ -822,16 +913,17 @@ public final class TvBoxActivity extends Activity {
         action("自定义 HTTPS 镜像","输入镜像前缀",()->input("自定义镜像","请输入 HTTPS 前缀",updates.mirror(),true,v->setUpdateNetwork("custom",v))));}
     private void setUpdateNetwork(String mode,String prefix){try{updates.network(mode,prefix);resetUpdate();if(!back.isEmpty())back.pop();draw(updatePage(),true);}catch(Exception e){notice("镜像地址无效",first(e.getMessage(),"请输入有效的 HTTPS 镜像前缀。"));}}
     private void checkUpdate(boolean stack){
-        if(automatic!=null)automatic.cancel(true);load("应用更新","正在检查手机版更新…",stack,updates::check,r->{
-            release=r;checkedUpdates=true;downloaded=false;if(!back.isEmpty())back.pop();draw(updatePage(),true);
+        stopAutomaticCheck();load("应用更新","正在检查手机版更新…",stack,updates::check,r->{
+            acceptUpdateResult(r);if(!back.isEmpty())back.pop();draw(updatePage(),true);
         },()->checkUpdate(false));
     }
     private void downloadUpdate(TvUpdates.Release r,boolean stack){
-        load("下载手机版更新","正在下载，完成后会校验 APK…",stack,()->{
+        stopAutomaticCheck();load("下载手机版更新","正在下载，完成后会校验 APK…",stack,()->{
             int token=generation;updates.download(r,(bytes,total)->runOnUiThread(()->{if(token==generation&&pending!=null)subtitle.setText("正在下载… "+(bytes*100/total)+"% · 完成后会校验 APK");}));return true;
-        },ok->{downloaded=true;if(!back.isEmpty())back.pop();draw(updatePage(),true);},()->downloadUpdate(r,false));
+        },ok->{release=r;downloaded=true;updateRevision++;if(!back.isEmpty())back.pop();draw(updatePage(),true);},()->downloadUpdate(r,false));
     }
     private void installUpdate(TvUpdates.Release r,boolean stack){
+        stopAutomaticCheck();
         if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
             new AlertDialog.Builder(this).setTitle("允许安装手机版更新").setMessage("系统需要允许客厅影院安装更新。授权后返回这里，再选择「安装更新」。")
                 .setNegativeButton("先不安装",null).setPositiveButton("打开系统设置",(d,w)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("无法打开系统设置","请在手机设置中允许客厅影院手机版安装应用，再重试。");}}).show();return;}
@@ -915,5 +1007,9 @@ public final class TvBoxActivity extends Activity {
     }
     private void notice(String title,String msg){new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("知道了",null).show();}
     @Override public void onBackPressed(){if(screen!=null&&screen.historyPage&&screen.markedHistory!=null){endHistorySelection(screen);return;}if(!back.isEmpty()){cancel();draw(back.pop(),true);return;}if(nav!=0){enter(0,true);return;}super.onBackPressed();}
-    @Override protected void onDestroy(){cancel();if(automatic!=null)automatic.cancel(true);io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){
+        resumed=false;stopAutomaticCheck();
+        if(updatePrompt!=null){updatePrompt.dismiss();updatePrompt=null;}
+        cancel();io.shutdownNow();super.onDestroy();
+    }
 }
