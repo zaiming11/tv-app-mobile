@@ -19,13 +19,34 @@ final class TvArtwork {
     private static final Handler UI=new Handler(Looper.getMainLooper());
     private static final ExecutorService IO=Executors.newFixedThreadPool(3,r->{Thread t=new Thread(r,"tv-poster");t.setDaemon(true);return t;});
     private static final LruCache<String,Bitmap> CACHE=new LruCache<String,Bitmap>(8*1024*1024){protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
-    static void load(ImageView image,TvData.Media art){
-        if(art==null)return;String key=art.url+"\n"+art.headers;Bitmap cached=CACHE.get(key);if(cached!=null){image.setImageBitmap(cached);return;}
+    static void load(ImageView image,TvData.Media art){load(image,art,null);}
+    static void load(ImageView image,TvData.Media art,Callable<TvData.Media> alternate){
+        if(art==null&&alternate==null)return;
+        Bitmap cached=art==null?null:CACHE.get(key(art));if(cached!=null){image.setImageBitmap(cached);return;}
+        Context app=image.getContext().getApplicationContext();
         java.lang.ref.WeakReference<ImageView> ref=new java.lang.ref.WeakReference<>(image);
-        IO.execute(()->{try{
+        IO.execute(()->{
             ImageView before=ref.get();if(before==null||!before.isAttachedToWindow())return;
-            Bitmap b=art.url.startsWith("content:")||art.url.startsWith("file:")?thumbnail(before.getContext().getApplicationContext(),art.url):fetch(art);if(b==null)return;CACHE.put(key,b);UI.post(()->{ImageView iv=ref.get();if(iv!=null&&iv.isAttachedToWindow())iv.setImageBitmap(b);});
-        }catch(Exception ignored){}});
+            Bitmap bitmap=read(app,art);
+            if(bitmap==null&&alternate!=null&&before.isAttachedToWindow()){
+                try{
+                    TvData.Media other=alternate.call();
+                    if(other!=null&&(art==null||!other.url.equals(art.url))&&before.isAttachedToWindow())bitmap=read(app,other);
+                }catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+                catch(Exception ignored){/* Leave the title placeholder when no alternate is available. */}
+            }
+            if(bitmap==null)return;
+            Bitmap result=bitmap;UI.post(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())target.setImageBitmap(result);});
+        });
+    }
+    private static String key(TvData.Media art){return art.url+"\n"+art.headers;}
+    private static Bitmap read(Context app,TvData.Media art){
+        if(art==null)return null;
+        String key=key(art);Bitmap bitmap=CACHE.get(key);if(bitmap!=null)return bitmap;
+        try{
+            bitmap=art.url.startsWith("content:")||art.url.startsWith("file:")?thumbnail(app,art.url):fetch(art);
+            if(bitmap!=null)CACHE.put(key,bitmap);return bitmap;
+        }catch(Exception ignored){return null;} // A failed poster is optional; allow the alternate to run.
     }
     private static Bitmap thumbnail(Context context,String uri){
         MediaMetadataRetriever retriever=new MediaMetadataRetriever();

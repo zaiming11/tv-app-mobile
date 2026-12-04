@@ -84,6 +84,10 @@ final class TvEngine {
         while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();if(TvPlayback.now()>=deadline)throw new SocketTimeoutException("解析接口超时");if(out.size()+n>8*1024*1024)throw new IOException("配置或接口数据超过 8 MB");out.write(b,0,n);}
         try{return out.toString(charset);}catch(UnsupportedEncodingException e){return out.toString("UTF-8");}
     }
+    static JSONObject homePosterDetails(Site s,String ids)throws Exception{
+        String url=apiUrl(s,"detail",new JSONObject().put("id",ids));
+        return data(request(url,s.headers,3500,4500,TvPlayback.now()+5500).text);
+    }
     JSONObject site(Site s,String action,JSONObject args,boolean pluginEnabled)throws Exception{
         String reason=s.unsupported();if(!reason.isEmpty())throw new IOException(reason);
         if(s.type!=3)return data(request(apiUrl(s,action,args),s.headers).text);

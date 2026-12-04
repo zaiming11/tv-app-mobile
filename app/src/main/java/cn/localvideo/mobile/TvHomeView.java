@@ -13,6 +13,7 @@ import android.util.SparseIntArray;
 import android.util.SparseArray;
 import android.widget.*;
 import java.util.*;
+import java.util.concurrent.Callable;
 import static cn.localvideo.mobile.Ui.*;
 
 /** Scrollable phone page with touch-sized filters and a responsive poster grid. */
@@ -27,11 +28,12 @@ final class TvHomeView extends LinearLayout {
     }
     interface Toggle {boolean run();}
     static final class Card {
-        final String title,detail;final Runnable action;final TvData.Media art;final boolean active;final Toggle toggle;
+        final String title,detail;final Runnable action;final TvData.Media art;final boolean active;final Toggle toggle;final Callable<TvData.Media> alternate;
         Card(String t,String d,Runnable a){this(t,d,a,null);}
         Card(String t,String d,Runnable a,TvData.Media art){this(t,d,a,art,false);}
         Card(String t,String d,Runnable a,TvData.Media art,boolean active){this(t,d,a,art,active,null);}
-        Card(String t,String d,Runnable a,TvData.Media art,boolean active,Toggle toggle){title=t;detail=d;action=a;this.art=art;this.active=active;this.toggle=toggle;}
+        Card(String t,String d,Runnable a,TvData.Media art,boolean active,Toggle toggle){this(t,d,a,art,active,toggle,null);}
+        Card(String t,String d,Runnable a,TvData.Media art,boolean active,Toggle toggle,Callable<TvData.Media> alternate){title=t;detail=d;action=a;this.art=art;this.active=active;this.toggle=toggle;this.alternate=alternate;}
     }
     static final class Model {
         final ArrayList<Card> headers=new ArrayList<>(), history=new ArrayList<>(), categories=new ArrayList<>(), films=new ArrayList<>();
@@ -180,7 +182,7 @@ final class TvHomeView extends LinearLayout {
             if(poster){
                 FrameLayout cover=new FrameLayout(c);cover.setBackground(shape(c,0xff233641,0));cover.setClipToOutline(true);
                 TextView mark=text(c,item.title.isEmpty()?"▶":item.title.substring(0,item.title.offsetByCodePoints(0,1)),compact?28:36,GOLD,true);mark.setGravity(Gravity.CENTER);cover.addView(mark,new FrameLayout.LayoutParams(-1,-1));
-                ImageView image=new ImageView(c);image.setScaleType(ImageView.ScaleType.CENTER_CROP);cover.addView(image,new FrameLayout.LayoutParams(-1,-1));if(item.art!=null)image.post(()->TvArtwork.load(image,item.art));
+                ImageView image=new ImageView(c);image.setScaleType(ImageView.ScaleType.CENTER_CROP);cover.addView(image,new FrameLayout.LayoutParams(-1,-1));if(item.art!=null||item.alternate!=null)image.post(()->TvArtwork.load(image,item.art,item.alternate));
                 if(item.toggle!=null){
                     check=text(c,"",compact?20:24,GOLD,true);check.setGravity(Gravity.CENTER);
                     FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(dp(c,compact?31:37),dp(c,compact?31:37),Gravity.TOP|Gravity.RIGHT);

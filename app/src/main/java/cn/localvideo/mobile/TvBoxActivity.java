@@ -49,10 +49,12 @@ public final class TvBoxActivity extends Activity {
     static final String TV_PREFS="tvbox", LAST_LIVE="lastLiveChannel";
     private TvCatalog catalog;private TvUpdates updates;private TvUpdates.Release release;private boolean checkedUpdates,downloaded;private Future<?> automatic;private String resourceName="",activeName="";
 
+    private static final int HOME_FILM_LIMIT=18;
     private static final class Entry {
-        final String symbol,name,detail;final Runnable action;final Media art;
+        final String symbol,name,detail;final Runnable action;final Media art;final Callable<Media> alternate;
         Entry(String s,String n,String d,Runnable a){this(s,n,d,a,null);}
-        Entry(String s,String n,String d,Runnable a,Media art){symbol=s;name=n;detail=d;action=a;this.art=art;}
+        Entry(String s,String n,String d,Runnable a,Media art){this(s,n,d,a,art,null);}
+        Entry(String s,String n,String d,Runnable a,Media art,Callable<Media> alternate){symbol=s;name=n;detail=d;action=a;this.art=art;this.alternate=alternate;}
     }
     private static final class Screen {
         final String title,subtitle;final ArrayList<Entry> rows;int selected,listAnchor=-1,listTop;TvHomeView.Model home;TvHomeView.Position position;boolean historyPage,searchWorkspace,wideSearch,railFocus;int settingsGroup=-1;Set<String> markedHistory;Runnable refresh;
@@ -168,7 +170,7 @@ public final class TvBoxActivity extends Activity {
         }
     }
     private void focusListFromRail(){if(screen!=null&&!screen.rows.isEmpty()){screen.railFocus=false;focusList();}}
-    private static TvHomeView.Card card(Entry row){return new TvHomeView.Card(row.name,row.detail,row.action,row.art);}
+    private static TvHomeView.Card card(Entry row){return new TvHomeView.Card(row.name,row.detail,row.action,row.art,false,null,row.alternate);}
     private Screen gallery(String title,String caption,ArrayList<Entry> items){
         TvHomeView.Model m=new TvHomeView.Model();m.showStructure=false;m.title=title;m.caption=caption;
         for(Entry e:items)m.films.add(card(e));Screen s=new Screen(title,caption);s.home=m;s.selected=TvHomeView.FIRST_FILM;return s;
@@ -328,8 +330,8 @@ public final class TvBoxActivity extends Activity {
             ArrayList<Entry> visible=new ArrayList<>();
             if(loaded.length==1){String e=loaded[0].optString("error");visible.add(action("重试站点","重新读取片单",retry));visible.add(action("切换站点","尝试其他片源",()->next(sources())));draw(homeScreen(s,e,waitingCategories,visible,TvHomeView.FIRST_FILM),focus);return;}
             ArrayList<TvHomeView.Card> cats=homeCategories(source,s,arr(loaded[0].opt("class")),categoryId);
-            ArrayList<Entry> all=new ArrayList<>();appendFilms(all,source,s,loaded[1]);visible.addAll(all.subList(0,Math.min(18,all.size())));
-            if(all.size()>18)visible.add(action("查看全部","浏览本页影片",()->next(gallery(s.name,"选择影片。",all))));
+            ArrayList<Entry> all=new ArrayList<>();appendFilms(all,source,s,loaded[1],false,true);visible.addAll(all.subList(0,Math.min(HOME_FILM_LIMIT,all.size())));
+            if(all.size()>HOME_FILM_LIMIT)visible.add(action("查看全部","浏览本页影片",()->next(gallery(s.name,"选择影片。",all))));
             if(!isHome&&loaded[1].optInt("pagecount",1)>1)visible.add(action("更多影片","打开下一页",()->listing(source,s,"category",categoryId,categoryName,2,true)));
             if(visible.isEmpty()&&s.search())visible.add(action("搜索此站点","输入片名或关键词",()->searchInput(s,source)));
             String hint=!isHome?categoryName+(all.isEmpty()?" · 暂无影片":""):(all.isEmpty()?"暂无推荐片单，请选择分类或搜索。":"");
@@ -417,11 +419,29 @@ public final class TvBoxActivity extends Activity {
             if(!pic.url.isEmpty())return new Media(pic.url,merge(s.headers,pic.headers));}catch(JSONException ignored){}
         return fallback;
     }
-    private void appendFilms(ArrayList<Entry> out,TvSources.Loaded source,Site s,JSONObject body,boolean showSite){
+    private void appendFilms(ArrayList<Entry> out,TvSources.Loaded source,Site s,JSONObject body,boolean showSite){appendFilms(out,source,s,body,showSite,false);}
+    private void appendFilms(ArrayList<Entry> out,TvSources.Loaded source,Site s,JSONObject body,boolean showSite,boolean home){
+        Set<String> ids=new LinkedHashSet<>();
+        // HTTP sites accept comma-separated IDs. Plugins do not share that contract.
+        FutureTask<Map<String,Media>> lookup=home&&(s.type==0||s.type==1||s.type==4)?new FutureTask<>(()->homePosterAlternates(source,s,ids)):null;
         JSONArray items=arr(body.opt("list"));for(int i=0;i<Math.min(items.length(),500);i++){
             JSONObject v=obj(items.opt(i));String id=v.optString("vod_id"),name=clean(v.optString("vod_name"));if(id.isEmpty()||name.isEmpty())continue;
             String detail=first(clean(v.optString("vod_remarks")),"打开选集");Media art=poster(source,s,v,null);
-            out.add(new Entry("▶",name,showSite?s.name+" · "+detail:detail,()->detail(source,s,id,name,art,true),art));}
+            Callable<Media> alternate=null;
+            if(lookup!=null&&out.size()<HOME_FILM_LIMIT&&id.indexOf(',')<0&&id.length()<=120){
+                ids.add(id);
+                // The first failed poster starts the lookup on a poster worker; all keys share its result.
+                alternate=()->{lookup.run();return lookup.get().get(id);};
+            }
+            out.add(new Entry("▶",name,showSite?s.name+" · "+detail:detail,()->detail(source,s,id,name,art,true),art,alternate));}
+    }
+    private Map<String,Media> homePosterAlternates(TvSources.Loaded source,Site site,Set<String> ids)throws Exception{
+        JSONArray rows=arr(TvEngine.homePosterDetails(site,android.text.TextUtils.join(",",ids)).opt("list"));Map<String,Media> result=new HashMap<>();
+        for(int i=0;i<Math.min(rows.length(),500);i++){
+            JSONObject row=obj(rows.opt(i));String id=row.optString("vod_id");if(!ids.contains(id))continue;
+            Media art=poster(source,site,row,null);if(art!=null)result.put(id,art);
+        }
+        return result;
     }
     private JSONObject vod(TvSources.Loaded source,Site s,String id)throws Exception{
         JSONArray a=arr(engine.site(s,"detail",new JSONObject().put("id",id),pluginEnabled(source,s)).opt("list"));
