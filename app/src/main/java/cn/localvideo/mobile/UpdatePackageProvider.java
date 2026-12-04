@@ -13,17 +13,20 @@ import java.io.*;
 public final class UpdatePackageProvider extends ContentProvider {
     @Override public boolean onCreate(){return true;}
     private File file(Uri u)throws FileNotFoundException{
-        if(!"/ready.apk".equals(u.getPath())||u.getQuery()!=null||u.getFragment()!=null)throw new FileNotFoundException();
-        File f=TvUpdates.ready(getContext());if(!f.isFile())throw new FileNotFoundException();return f;
+        if(u.getPathSegments().size()!=1||u.getQuery()!=null||u.getFragment()!=null)throw new FileNotFoundException();
+        String name=u.getLastPathSegment();
+        if(TvUpdates.displayName(name)==null)throw new FileNotFoundException();
+        File f=new File(TvUpdates.updateDirectory(getContext()),name);
+        if(!f.isFile())throw new FileNotFoundException();return f;
     }
     @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
         if(!"r".equals(mode))throw new FileNotFoundException();return ParcelFileDescriptor.open(file(uri),ParcelFileDescriptor.MODE_READ_ONLY);
     }
-    @Override public String getType(Uri uri){return "application/vnd.android.package-archive";}
+    @Override public String getType(Uri uri){return TvUpdates.APK_TYPE;}
     @Override public Cursor query(Uri uri,String[] columns,String selection,String[] args,String sort){
         try{File f=file(uri);String[] cols=columns==null?new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE}:columns;
             MatrixCursor c=new MatrixCursor(cols);Object[] values=new Object[cols.length];for(int i=0;i<cols.length;i++){
-                if(OpenableColumns.DISPLAY_NAME.equals(cols[i]))values[i]="LivingRoomCinema-TV.apk";
+                if(OpenableColumns.DISPLAY_NAME.equals(cols[i]))values[i]=TvUpdates.displayName(f.getName());
                 else if(OpenableColumns.SIZE.equals(cols[i]))values[i]=f.length();}
             c.addRow(values);return c;
         }catch(FileNotFoundException e){return null;}

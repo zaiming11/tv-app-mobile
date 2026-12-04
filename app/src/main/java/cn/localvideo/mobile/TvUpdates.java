@@ -1,5 +1,6 @@
 package cn.localvideo.mobile;
 
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,6 +20,9 @@ final class TvUpdates {
     private static final String GITHUB="https://github.com/zaiming11/tv-app-mobile/releases/";
     private static final String AUTO_MIRROR="https://gh-proxy.com/";
     static final Pattern VERSION=Pattern.compile("^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z.-]+)?$");
+    static final String APK_TYPE="application/vnd.android.package-archive";
+    private static final String INSTALL_PREFIX="LivingRoomCinema-Mobile-";
+    private static final Pattern INSTALL_NAME=Pattern.compile(INSTALL_PREFIX+"([0-9A-Za-z.+-]{1,120})-[a-f0-9]{64}\\.apk");
     private final Context ctx;private final SharedPreferences prefs;
     TvUpdates(Context c){ctx=c.getApplicationContext();prefs=ctx.getSharedPreferences("tv_update",0);}
     static final class Release {
@@ -79,7 +83,23 @@ final class TvUpdates {
         String[] xa=x.split("\\."),ya=y.split("\\.");for(int i=0;i<Math.min(xa.length,ya.length);i++){String e=xa[i],f=ya[i];boolean en=e.matches("[0-9]+"),fn=f.matches("[0-9]+");int cmp=en&&fn?num(e,f):en!=fn?en?-1:1:e.compareTo(f);if(cmp!=0)return cmp;}return xa.length-ya.length;
     }
     private static int num(String a,String b){return a.length()!=b.length()?a.length()-b.length():a.compareTo(b);}
-    static File ready(Context c){return new File(c.getFilesDir(),"updates/ready.apk");}
+    static File updateDirectory(Context c){return new File(c.getFilesDir(),"updates");}
+    static String displayName(String storedName){
+        Matcher match=INSTALL_NAME.matcher(storedName);
+        return match.matches()&&VERSION.matcher(match.group(1)).matches()?INSTALL_PREFIX+match.group(1)+".apk":null;
+    }
+    private File ready(Release r)throws IOException{
+        // Give the installer a distinct URI for each version and exact set of bytes.
+        String name=INSTALL_PREFIX+r.version+"-"+r.sha+".apk";
+        if(displayName(name)==null)throw new IOException("更新包文件名不正确");
+        return new File(updateDirectory(ctx),name);
+    }
+    private static void discardOlderPackages(File dir,File keep){
+        File[] files=dir.listFiles();if(files==null)return;
+        for(File file:files){String name=file.getName();
+            if(!file.equals(keep)&&file.isFile()&&(name.equals("ready.apk")||displayName(name)!=null))file.delete();
+        }
+    }
     void verify(File f,Release r)throws Exception{
         if(!f.isFile()||f.length()!=r.size||!sha(f).equals(r.sha))throw new IOException("APK 大小或 SHA-256 不符合清单，已阻止安装");
         PackageInfo cur=installed(),candidate=ctx.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(),PackageManager.GET_SIGNATURES);
@@ -88,17 +108,24 @@ final class TvUpdates {
     }
     private static String sha(File f)throws Exception{MessageDigest md=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(f)){byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();md.update(b,0,n);}}return String.format(Locale.ROOT,"%064x",new java.math.BigInteger(1,md.digest()));}
     synchronized void download(Release r,Progress progress)throws Exception{
-        File f=ready(ctx);File dir=f.getParentFile();if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("更新缓存不可用");File tmp=new File(dir,"download.part");Exception last=null;
+        File f=ready(r);File dir=f.getParentFile();if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("更新缓存不可用");File tmp=new File(dir,"download.part");Exception last=null;
         for(String route:routes(r.url)){try{
             HttpURLConnection h=connect(route);try(InputStream in=h.getInputStream();OutputStream out=new FileOutputStream(tmp)){
                 byte[] b=new byte[32768];int n;long bytes=0,reported=0;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();bytes+=n;if(bytes>r.size)throw new IOException("安装包大于清单标记的大小");out.write(b,0,n);if(bytes-reported>=256*1024){reported=bytes;progress.update(bytes,r.size);}}
             }finally{h.disconnect();}
             // PackageManager expects the .apk suffix when verifying an archive.
             File verified=new File(dir,"check.apk");if(verified.exists()&&!verified.delete()||!tmp.renameTo(verified))throw new IOException("无法保存更新包");
-            try{verify(verified,r);if(f.exists()&&!f.delete()||!verified.renameTo(f))throw new IOException("无法保存更新包");}finally{if(verified.exists())verified.delete();}
+            try{verify(verified,r);if(!verified.renameTo(f))throw new IOException("无法保存更新包");}finally{if(verified.exists())verified.delete();}
+            discardOlderPackages(dir,f);
             return;
         }catch(Exception e){last=e;if(Thread.currentThread().isInterrupted())throw e;}finally{if(tmp.exists())tmp.delete();}}
         throw last==null?new IOException("下载失败"):last;
     }
-    Intent installer(){Uri uri=Uri.parse("content://"+ctx.getPackageName()+".update/ready.apk");return new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+    synchronized Intent installer(Release r)throws Exception{
+        File f=ready(r);verify(f,r);
+        Uri uri=new Uri.Builder().scheme("content").authority(ctx.getPackageName()+".update").appendPath(f.getName()).build();
+        Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,APK_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.setClipData(ClipData.newRawUri(displayName(f.getName()),uri));
+        return intent;
+    }
 }

@@ -834,9 +834,9 @@ public final class TvBoxActivity extends Activity {
     private void installUpdate(TvUpdates.Release r,boolean stack){
         if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
             new AlertDialog.Builder(this).setTitle("允许安装手机版更新").setMessage("系统需要允许客厅影院安装更新。授权后返回这里，再选择「安装更新」。")
-                .setNegativeButton("先不安装",null).setPositiveButton("打开系统设置",(d,w)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("无法打开系统设置","请到机顶盒的安全设置允许安装，再重试。");}}).show();return;}
-        load("安装更新","正在重新校验大小、包名、版本和签名…",stack,()->{updates.verify(TvUpdates.ready(this),r);return true;},ok->{
-            if(!back.isEmpty())back.pop();draw(updatePage(),true);try{startActivity(updates.installer());}catch(Exception e){notice("没有系统安装器","此机顶盒无法从应用发起更新安装。");}
+                .setNegativeButton("先不安装",null).setPositiveButton("打开系统设置",(d,w)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("无法打开系统设置","请在手机设置中允许客厅影院手机版安装应用，再重试。");}}).show();return;}
+        load("安装更新","正在校验手机版 "+r.version+" 的安装包…",stack,()->updates.installer(r),intent->{
+            if(!back.isEmpty())back.pop();draw(updatePage(),true);try{startActivity(intent);}catch(ActivityNotFoundException|SecurityException e){notice("无法打开系统安装器","可以从下载站重新获取最新版 APK，再用手机文件管理器打开安装。");}
         },()->installUpdate(r,false));
     }
     private void warehouses(boolean stack){

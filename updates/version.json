@@ -3,13 +3,13 @@
   "platforms": {
     "androidMobile": {
       "packageName": "cn.localvideo.mobile",
-      "version": "1.0.7",
-      "versionCode": 8,
+      "version": "1.0.8",
+      "versionCode": 9,
       "file": "LivingRoomCinema-Mobile.apk",
       "size": 5538639,
-      "sha256": "3201af1f7513cb062ba18f5b31444fcbdfa4d95bb4ec46b0433123f1ab4505d7",
-      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.7/LivingRoomCinema-Mobile.apk",
-      "notes": "修复部分片源在首页只显示片名的问题：原封面不可用时，从同站点按影片 ID 获取备用封面；没有可用封面时保留片名占位。"
+      "sha256": "09162ea3e7d8d1458aa9db72c2abdf60e5c060c1c35eaeb5770ac7c4d8eb8c16",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.8/LivingRoomCinema-Mobile.apk",
+      "notes": "修复部分手机从应用内安装更新时，系统误提示「已安装相同版本」的问题。更新包使用独立的版本文件名和安装地址，继续校验包名、版本、签名和 SHA-256。若旧版仍弹出相同版本提示，请从 Netlify 或 GitHub 下载新版 APK 后，用手机文件管理器打开并覆盖安装。"
     }
   }
 }
