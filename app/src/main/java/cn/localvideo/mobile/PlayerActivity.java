@@ -290,6 +290,8 @@ public final class PlayerActivity extends Activity {
         if(locked||target==display)return;
         closeEpisodePicker();clearVodSwipe();clearChannelNumber();if(liveOverlay!=null)liveOverlay.close();
         display=target;
+        // Normal mode lets the window handle insets; a consumed inset may never reach root.
+        if(target==Display.NORMAL)root.setPadding(0,0,0,0);
         int orientation=display==Display.LANDSCAPE?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         if(getRequestedOrientation()!=orientation)setRequestedOrientation(orientation);
         applySystemBars();layoutPlayer();updateDisplayControls();reveal();

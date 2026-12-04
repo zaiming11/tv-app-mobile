@@ -3,13 +3,13 @@
   "platforms": {
     "androidMobile": {
       "packageName": "cn.localvideo.mobile",
-      "version": "1.0.8",
-      "versionCode": 9,
+      "version": "1.0.9",
+      "versionCode": 10,
       "file": "LivingRoomCinema-Mobile.apk",
-      "size": 5538639,
-      "sha256": "09162ea3e7d8d1458aa9db72c2abdf60e5c060c1c35eaeb5770ac7c4d8eb8c16",
-      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.8/LivingRoomCinema-Mobile.apk",
-      "notes": "修复部分手机从应用内安装更新时，系统误提示「已安装相同版本」的问题。更新包使用独立的版本文件名和安装地址，继续校验包名、版本、签名和 SHA-256。若旧版仍弹出相同版本提示，请从 Netlify 或 GitHub 下载新版 APK 后，用手机文件管理器打开并覆盖安装。"
+      "size": 5567311,
+      "sha256": "4894fdd8fade8a75fc0118f616ac837268fc8c24dee6d131433d74c8c683206a",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.9/LivingRoomCinema-Mobile.apk",
+      "notes": "修复退出横屏全屏后，播放操作栏、顶栏和剧集信息左侧留白的问题。全屏时的视频居中和摄像头避让保持不变。"
     }
   }
 }
