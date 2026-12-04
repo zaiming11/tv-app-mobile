@@ -19,6 +19,7 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -120,8 +121,8 @@ public final class PlayerActivity extends Activity {
         if(state!=null){display=Display.values()[state.getInt("display",0)];locked=display!=Display.NORMAL&&state.getBoolean("locked");
             if(display==Display.LANDSCAPE)setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
-        root=new FrameLayout(this);root.setBackgroundColor(BG);setContentView(root);
-        frame=new FrameLayout(this);frame.setBackgroundColor(Color.BLACK);root.addView(frame);
+        FrameLayout viewport=new FrameLayout(this);viewport.setBackgroundColor(BG);setContentView(viewport);
+        root=new FrameLayout(this);frame=new FrameLayout(this);root.addView(frame);
         mediaCache=EpisodeCache.get(this);
         video=new PlaybackVideo(this,mediaCache,new PlaybackVideo.Events(){
             @Override public void prepared(){videoPrepared();}
@@ -129,7 +130,15 @@ public final class PlayerActivity extends Activity {
             @Override public void error(){if(active&&!terminal)problem();}
             @Override public void buffering(boolean loading){videoBuffering(loading);}
         });
-        video.setFocusable(false);frame.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        video.setFocusable(false);video.setBackgroundColor(Color.BLACK);viewport.addView(video);
+        // Keep controls outside the cutout, without shifting the video away from the screen center.
+        viewport.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            DisplayCutout cutout=display==Display.NORMAL?null:insets.getDisplayCutout();
+            if(cutout==null)v.setPadding(0,0,0,0);
+            else v.setPadding(cutout.getSafeInsetLeft(),cutout.getSafeInsetTop(),cutout.getSafeInsetRight(),cutout.getSafeInsetBottom());
+            return insets;
+        });
         tapArea=new View(this);tapArea.setContentDescription(liveQueue!=null?"显示播放控制；上下滑动换台":"显示播放控制；左侧滑动调亮度，右侧滑动调音量，横向滑动调进度");
         tapArea.setOnClickListener(v->tapVideo());
         if(liveQueue!=null)bindLiveSwipe(tapArea);
@@ -287,13 +296,18 @@ public final class PlayerActivity extends Activity {
     }
     private void applySystemBars(){
         boolean full=display!=Display.NORMAL;
+        WindowManager.LayoutParams attrs=getWindow().getAttributes();
+        int cutoutMode=full?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        if(attrs.layoutInDisplayCutoutMode!=cutoutMode){attrs.layoutInDisplayCutoutMode=cutoutMode;getWindow().setAttributes(attrs);}
         if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(!full);
             WindowInsetsController controller=getWindow().getInsetsController();
             if(controller!=null){
                 if(full){controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);controller.hide(WindowInsets.Type.systemBars());}
                 else controller.show(WindowInsets.Type.systemBars());
             }
-        }else getWindow().getDecorView().setSystemUiVisibility(full?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0);
+        }else getWindow().getDecorView().setSystemUiVisibility(full?View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0);
+        root.requestApplyInsets();
     }
     private void layoutPlayer(){
         boolean normal=display==Display.NORMAL;int top=dp(this,56);
@@ -302,7 +316,7 @@ public final class PlayerActivity extends Activity {
         FrameLayout.LayoutParams image=new FrameLayout.LayoutParams(-1,normal?videoHeight:-1,Gravity.TOP);
         FrameLayout.LayoutParams notes=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
         if(normal){image.topMargin=top;notes.topMargin=top+videoHeight;}
-        frame.setLayoutParams(image);details.setLayoutParams(notes);details.setVisibility(normal?View.VISIBLE:View.GONE);
+        video.setLayoutParams(image);frame.setLayoutParams(new FrameLayout.LayoutParams(image));details.setLayoutParams(notes);details.setVisibility(normal?View.VISIBLE:View.GONE);
         placeEpisodeControls(normal);
         toolbar.setBackgroundColor(normal?BG:0xb3000000);updateTitle();
         setControlsVisible(panel.getVisibility()==View.VISIBLE);

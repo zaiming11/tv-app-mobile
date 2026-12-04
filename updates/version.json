@@ -3,13 +3,13 @@
   "platforms": {
     "androidMobile": {
       "packageName": "cn.localvideo.mobile",
-      "version": "1.0.5",
-      "versionCode": 6,
+      "version": "1.0.6",
+      "versionCode": 7,
       "file": "LivingRoomCinema-Mobile.apk",
-      "size": 5534543,
-      "sha256": "ea418638b2c0c95a80a9f361d414ca1b1dd76bcc538a695d2ba426eea7f00127",
-      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.5/LivingRoomCinema-Mobile.apk",
-      "notes": "修复横屏与竖屏全屏直接切换时的画面比例；新增选集、上下集、手动及自动换线路；提高点播缓冲上限。整集缓存默认仅 Wi‑Fi，可在「更多 → 缓存设置」允许使用移动数据。"
+      "size": 5567311,
+      "sha256": "0b2540d44958bc9b6d3803a3c769ad6384eef752405b6a02dc8a9ef70b11dfe8",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.6/LivingRoomCinema-Mobile.apk",
+      "notes": "修复横屏和竖屏全屏播放时，摄像头开孔导致视频偏离屏幕中心的问题。视频保持原比例，播放控件避开开孔区域。"
     }
   }
 }
