@@ -35,8 +35,8 @@ public final class TvBoxActivity extends Activity {
     private MobileNav navigation;private LinearLayout shell,body;private TextView appTitle,localShortcut;private View upButton,brand;
     private final ArrayDeque<Screen> back=new ArrayDeque<>();
     private final TabState[] savedTabs=new TabState[5];
-    private static final String[] SETTINGS_GROUPS={"选择片源资源","直播源管理","导入与站点","应用更新","网盘登录"};
-    private static final int CLOUD_GROUP=4;
+    private static final String[] SETTINGS_GROUPS={"选择片源资源","直播源管理","导入与站点","缓存设置","应用更新","网盘登录"};
+    private static final int CACHE_GROUP=3, UPDATE_GROUP=4, CLOUD_GROUP=5;
     private final TabState[] settingsBranches=new TabState[SETTINGS_GROUPS.length];
     private Runnable restartPending;
     private int drawing;
@@ -666,8 +666,23 @@ public final class TvBoxActivity extends Activity {
         },()->refreshCatalog(false));
     }
     private Screen settings(int group){
-        Screen page=group==0?catalogPage():group==1?liveSettings():group==3?updatePage():group==CLOUD_GROUP?cloudPage():customSettings();
+        Screen page=group==0?catalogPage():group==1?liveSettings():group==CACHE_GROUP?cacheSettings()
+            :group==UPDATE_GROUP?updatePage():group==CLOUD_GROUP?cloudPage():customSettings();
         page.settingsGroup=group;page.railFocus=true;return page;
+    }
+    private Screen cacheSettings(){
+        boolean mobileData=EpisodeCache.allowsMobileData(this);
+        return new Screen("整集缓存网络","仅影响手动缓存整集，不影响在线播放。",
+            cacheNetworkOption("仅 Wi‑Fi","只在非计费 Wi‑Fi 下缓存",false,mobileData),
+            cacheNetworkOption("Wi‑Fi 和移动数据","可用手机流量缓存整集，可能产生流量费用",true,mobileData));
+    }
+    private Entry cacheNetworkOption(String label,String detail,boolean enabled,boolean current){
+        boolean selected=enabled==current;
+        return new Entry(selected?"✓":"○",label,(selected?"当前选择 · ":"")+detail,()->{
+            if(selected)return;
+            EpisodeCache.setAllowsMobileData(this,enabled);
+            Screen page=settings(CACHE_GROUP);page.railFocus=false;page.selected=enabled?1:0;draw(page,true);
+        });
     }
     private Screen cloudPage(){
         ArrayList<Entry> rows=new ArrayList<>();Site current=site;TvSources.Loaded source=activeConfig;

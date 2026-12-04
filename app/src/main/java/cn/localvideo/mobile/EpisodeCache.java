@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @androidx.media3.common.util.UnstableApi
 final class EpisodeCache {
     private static final long LIMIT=3L*1024*1024*1024, RESERVE=256L*1024*1024;
+    private static final String ALLOW_MOBILE_DATA="episodeCacheAllowMobileData";
     private static EpisodeCache instance;
     private final Context app;
     private final File directory;
@@ -45,7 +46,14 @@ final class EpisodeCache {
         Network active=manager.getActiveNetwork();return active==null?null:manager.getNetworkCapabilities(active);
     }
     boolean connected(){NetworkCapabilities n=network();return n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
-    private boolean wifi(){NetworkCapabilities n=network();return n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);}
+    static boolean allowsMobileData(Context context){return context.getSharedPreferences(TvBoxActivity.TV_PREFS,Context.MODE_PRIVATE).getBoolean(ALLOW_MOBILE_DATA,false);}
+    static void setAllowsMobileData(Context context,boolean enabled){context.getSharedPreferences(TvBoxActivity.TV_PREFS,Context.MODE_PRIVATE).edit().putBoolean(ALLOW_MOBILE_DATA,enabled).apply();}
+    private boolean allowsDownload(boolean mobileData){
+        NetworkCapabilities n=network();
+        if(n==null||!n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))return false;
+        return n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&(mobileData||n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            ||mobileData&&n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+    }
     DownloadRequest completed(String key){
         if(!validKey(key)||!directory.isDirectory())return null;
         try{Download d=index.getDownload(key);return d!=null&&d.state==Download.STATE_COMPLETED?d.request:null;}
@@ -81,9 +89,10 @@ final class EpisodeCache {
     interface Listener {void progress(long bytes,float percent);void finished(boolean success,String message);}
     Task start(String key,Uri uri,Map<String,String> headers,Listener listener)throws IOException{
         if(!validKey(key)||!remote(uri))throw new IOException("此地址不支持整集缓存。");
-        if(!wifi())throw new IOException("整集缓存仅在非计费 Wi‑Fi 下可用。");
+        boolean mobileData=allowsMobileData(app);
+        if(!allowsDownload(mobileData))throw new IOException(mobileData?"请连接 Wi‑Fi 或开启移动数据后再缓存。":"默认仅用非计费 Wi‑Fi。可在「更多 → 缓存设置」允许移动数据。");
         if(current!=null)throw new IOException("上一次缓存还在结束，请稍后重试。");
-        Task task=new Task(key,listener);current=task;
+        Task task=new Task(key,listener,mobileData);current=task;
         worker.execute(()->run(task,uri,headers));return task;
     }
     private void run(Task task,Uri uri,Map<String,String> headers){
@@ -143,23 +152,27 @@ final class EpisodeCache {
         volatile boolean cancelled;volatile Downloader downloader;
         DownloadHelper helper;
         private long lastReport;
-        Task(String key,Listener listener){this.key=key;this.listener=listener;}
+        private final boolean mobileData;
+        Task(String key,Listener listener,boolean mobileData){this.key=key;this.listener=listener;this.mobileData=mobileData;}
         void cancel(){cancelled=true;Downloader active=downloader;if(active!=null)active.cancel();}
-        private void check()throws IOException,InterruptedException{if(cancelled)throw new InterruptedException();if(!wifi())throw new CacheFailure("Wi‑Fi 已断开，缓存已停止。");}
+        private void checkNetwork()throws IOException{
+            if(!allowsDownload(mobileData))throw new CacheFailure(mobileData?"网络已断开，缓存已停止。":"非计费 Wi‑Fi 已断开，缓存已停止。");
+        }
+        private void check()throws IOException,InterruptedException{if(cancelled)throw new InterruptedException();checkNetwork();}
         void report(long bytes,float percent){long now=SystemClock.elapsedRealtime();if(now-lastReport<550&&percent<100)return;lastReport=now;main.post(()->{if(!cancelled)listener.progress(bytes,percent);});}
         DataSource.Factory guard(DataSource.Factory base,long limit){
             AtomicLong received=new AtomicLong();
             return ()->new DataSource(){
                 private final DataSource delegate=base.createDataSource();
                 private long checked;
-                private void verify()throws IOException{
+                private void verify(boolean opening)throws IOException{
                     if(cancelled)throw new InterruptedIOException();long now=SystemClock.elapsedRealtime();
-                    if(now-checked>=600){checked=now;if(!wifi())throw new CacheFailure("Wi‑Fi 已断开，缓存已停止。");}
+                    if(opening||now-checked>=600){checkNetwork();checked=now;}
                 }
                 @Override public void addTransferListener(TransferListener l){delegate.addTransferListener(l);}
-                @Override public long open(DataSpec spec)throws IOException{verify();return delegate.open(spec);}
+                @Override public long open(DataSpec spec)throws IOException{verify(true);return delegate.open(spec);}
                 @Override public int read(byte[] target,int offset,int count)throws IOException{
-                    verify();int bytes=delegate.read(target,offset,count);
+                    verify(false);int bytes=delegate.read(target,offset,count);
                     if(bytes>0&&received.addAndGet(bytes)>limit)throw new CacheFailure("缓存已达到空间上限，请删除其他缓存后重试。");return bytes;
                 }
                 @Override public Uri getUri(){return delegate.getUri();}

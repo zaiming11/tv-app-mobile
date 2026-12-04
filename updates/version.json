@@ -3,13 +3,13 @@
   "platforms": {
     "androidMobile": {
       "packageName": "cn.localvideo.mobile",
-      "version": "1.0.4",
-      "versionCode": 5,
+      "version": "1.0.5",
+      "versionCode": 6,
       "file": "LivingRoomCinema-Mobile.apk",
       "size": 5534543,
-      "sha256": "b9be52f466b1fe60b8b74e82607816b277fb5fc0f9c692aedce3613b24ac2960",
-      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.4/LivingRoomCinema-Mobile.apk",
-      "notes": "新增选集、上下集、手动与自动切换线路和 Wi-Fi 整集缓存；提高点播缓冲上限，并修复横竖全屏直接切换时画面比例不正确。"
+      "sha256": "ea418638b2c0c95a80a9f361d414ca1b1dd76bcc538a695d2ba426eea7f00127",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.5/LivingRoomCinema-Mobile.apk",
+      "notes": "修复横屏与竖屏全屏直接切换时的画面比例；新增选集、上下集、手动及自动换线路；提高点播缓冲上限。整集缓存默认仅 Wi‑Fi，可在「更多 → 缓存设置」允许使用移动数据。"
     }
   }
 }

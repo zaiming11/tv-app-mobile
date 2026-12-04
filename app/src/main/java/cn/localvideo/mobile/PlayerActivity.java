@@ -272,7 +272,8 @@ public final class PlayerActivity extends Activity {
                     if(success&&ready)save();if(message!=null)episodeNotice(message,true);
                 }
             });
-            cacheProgress.setText("0%");refreshCacheButton();episodeNotice("开始缓存，仅使用 Wi‑Fi。",true);
+            cacheProgress.setText("0%");refreshCacheButton();
+            episodeNotice(EpisodeCache.allowsMobileData(this)?"开始缓存，已允许使用移动数据。":"开始缓存，仅使用 Wi‑Fi。",true);
         }catch(java.io.IOException e){episodeNotice(e.getMessage(),true);}
     }
     private void cancelCache(){if(cacheTask!=null){cacheTask.cancel();cacheTask=null;refreshCacheButton();}}
