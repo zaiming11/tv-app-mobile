@@ -6,7 +6,6 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.view.*;
 import android.widget.FrameLayout;
-import android.widget.VideoView;
 import androidx.media3.common.*;
 import androidx.media3.exoplayer.*;
 import androidx.media3.exoplayer.offline.DownloadRequest;
@@ -19,7 +18,8 @@ final class PlaybackVideo extends FrameLayout {
     interface Events {void prepared();void completed();void error();void buffering(boolean loading);}
     private final EpisodeCache cache;
     private final Events events;
-    private VideoView nativeVideo;
+    private PlaybackOptions.NativeVideo nativeVideo;
+    private boolean fill;
     private SurfaceView surface;
     private ExoPlayer exo;
     private boolean notified,offline,buffering;
@@ -55,8 +55,8 @@ final class PlaybackVideo extends FrameLayout {
         MediaItem item=stored==null?MediaItem.fromUri(uri):stored.toMediaItem();exo.setMediaItem(item);exo.prepare();
     }
     private void nativeSource(Uri uri,Map<String,String> headers){
-        nativeVideo=new VideoView(getContext());nativeVideo.setFocusable(false);addView(nativeVideo,new LayoutParams(-1,-1,Gravity.CENTER));
-        VideoView player=nativeVideo;
+        nativeVideo=new PlaybackOptions.NativeVideo(getContext());nativeVideo.fill(fill);nativeVideo.setFocusable(false);addView(nativeVideo,new LayoutParams(-1,-1,Gravity.CENTER));
+        PlaybackOptions.NativeVideo player=nativeVideo;
         player.setOnPreparedListener(mp->{if(nativeVideo==player)events.prepared();});
         player.setOnCompletionListener(mp->{if(nativeVideo==player)events.completed();});
         player.setOnInfoListener((mp,what,extra)->{
@@ -69,18 +69,27 @@ final class PlaybackVideo extends FrameLayout {
     }
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         super.onMeasure(widthSpec,heightSpec);
-        if(surface==null||videoSize.width<=0||videoSize.height<=0)return;
+        if(surface==null||fill||videoSize.width<=0||videoSize.height<=0)return;
         // Measure the surface from this layout pass, not the last orientation's surface bounds.
         float ratio=videoSize.width*videoSize.pixelWidthHeightRatio/videoSize.height;
         if(!(ratio>0)||!Float.isFinite(ratio))return;
         int viewportWidth=getMeasuredWidth(),viewportHeight=getMeasuredHeight();
+        if(viewportWidth<=0||viewportHeight<=0)return;
         int width=Math.min(viewportWidth,Math.round(viewportHeight*ratio));
         int height=Math.min(viewportHeight,Math.round(viewportWidth/ratio));
         surface.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
     }
+    void fill(boolean next){
+        if(fill==next)return;
+        fill=next;if(nativeVideo!=null)nativeVideo.fill(fill);requestLayout();
+    }
+    boolean rate(float speed){
+        if(exo!=null){exo.setPlaybackSpeed(speed);return true;}
+        return nativeVideo!=null&&nativeVideo.rate(speed);
+    }
     void stopPlayback(){
         if(exo!=null){ExoPlayer old=exo;exo=null;old.release();}
-        if(nativeVideo!=null){VideoView old=nativeVideo;nativeVideo=null;old.stopPlayback();}
+        if(nativeVideo!=null){PlaybackOptions.NativeVideo old=nativeVideo;nativeVideo=null;old.stopPlayback();}
         removeAllViews();surface=null;notified=false;offline=false;buffering=false;videoSize=VideoSize.UNKNOWN;
     }
     boolean isBuffering(){return buffering;}

@@ -45,7 +45,12 @@ public final class PlayerActivity extends Activity {
     private FrameLayout root,frame,lockLayer;
     private LinearLayout toolbar,details;
     private ImageView portraitFull,landscapeFull,lock;private TextView unlock;
-    private View tapArea;
+    private PlaybackOptions.TapArea tapArea;
+    private PlaybackOptions.Status fullscreenStatus;
+    private LinearLayout viewingTools;
+    private TextView speedButton,fillButton;
+    private float playbackRate=1f;
+    private boolean fillScreen;
     private boolean locked;
     private AlertDialog.Builder pendingDialog;
     private final Runnable hideUnlock=()->{if(unlock!=null)unlock.setVisibility(View.GONE);};
@@ -87,7 +92,7 @@ public final class PlayerActivity extends Activity {
     private final Runnable bufferTimeout=()->{if(active&&ready&&wantPlay&&!terminal&&video.isBuffering())problem();};
     private final Runnable timeout=()->{if(active&&!ready&&!terminal)problem();};
     private final Runnable tick=new Runnable(){public void run(){if(!active||terminal)return;
-        if(ready){if(!dragging&&!swipeSeeking)renderPosition(position());if(!locked&&!pickerOpen()&&!dragging&&!swipeSeeking&&wantPlay&&video.isPlaying()&&SystemClock.uptimeMillis()>hideAt)setControlsVisible(false);
+        if(ready){if(!dragging&&!swipeSeeking)renderPosition(position());if(!locked&&!pickerOpen()&&(dialog==null||!dialog.isShowing())&&!dragging&&!swipeSeeking&&wantPlay&&video.isPlaying()&&SystemClock.uptimeMillis()>hideAt)setControlsVisible(false);
             if(video.isPlaying()&&SystemClock.uptimeMillis()-lastWrite>5000)save();}
         handler.postDelayed(this,500);
     }};
@@ -118,7 +123,7 @@ public final class PlayerActivity extends Activity {
             }
         }
         history=new History(this,online);History.Entry e=live?null:history.get(key);offset=state!=null?state.getInt("offset"):e==null?0:e.position;wantPlay=state==null||state.getBoolean("play");
-        if(state!=null){display=Display.values()[state.getInt("display",0)];locked=display!=Display.NORMAL&&state.getBoolean("locked");
+        if(state!=null){playbackRate=state.getFloat("rate",1f);fillScreen=state.getBoolean("fill");display=Display.values()[state.getInt("display",0)];locked=display!=Display.NORMAL&&state.getBoolean("locked");
             if(display==Display.LANDSCAPE)setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
         FrameLayout viewport=new FrameLayout(this);viewport.setBackgroundColor(BG);setContentView(viewport);
@@ -139,15 +144,19 @@ public final class PlayerActivity extends Activity {
             else v.setPadding(cutout.getSafeInsetLeft(),cutout.getSafeInsetTop(),cutout.getSafeInsetRight(),cutout.getSafeInsetBottom());
             return insets;
         });
-        tapArea=new View(this);tapArea.setContentDescription(liveQueue!=null?"显示播放控制；上下滑动换台":"显示播放控制；左侧滑动调亮度，右侧滑动调音量，横向滑动调进度");
+        tapArea=new PlaybackOptions.TapArea(this);tapArea.setContentDescription(liveQueue!=null?"显示播放控制；上下滑动换台":"显示播放控制；左侧滑动调亮度，右侧滑动调音量，横向滑动调进度");
         tapArea.setOnClickListener(v->tapVideo());
         if(liveQueue!=null)bindLiveSwipe(tapArea);
         tapArea.setFocusable(false);frame.addView(tapArea,new FrameLayout.LayoutParams(-1,-1));
         center=text(this,"正在打开影片…",14,INK,true);center.setGravity(Gravity.CENTER);center.setBackground(shape(this,0xbd000000,0));pad(center,12,8);
         frame.addView(center,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         panel=new LinearLayout(this);panel.setOrientation(1);pad(panel,8,0);panel.setPadding(dp(this,8),0,dp(this,8),dp(this,4));
-        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x19000000,0xc7000000,0xe6000000}));
+        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x08000000,0x90000000,0xe9000000}));
         panel.setAccessibilityPaneTitle("播放控制");frame.addView(panel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        viewingTools=new LinearLayout(this);viewingTools.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        panel.addView(viewingTools,-1,dp(this,48));
+        if(!live)speedButton=viewingButton(this::chooseSpeed);
+        fillButton=viewingButton(()->{fillScreen=!fillScreen;video.fill(fillScreen);syncViewingTools();reveal();});
         LinearLayout timeline=new LinearLayout(this);timeline.setGravity(Gravity.CENTER_VERTICAL);timeline.setPadding(dp(this,8),0,dp(this,8),0);
         if(!live)panel.addView(timeline,-1,dp(this,48));
         clock=text(this,"0:00",12,INK,true);timeline.addView(clock,-2,-1);
@@ -163,7 +172,7 @@ public final class PlayerActivity extends Activity {
         touchControls=new LinearLayout(this);touchControls.setGravity(Gravity.CENTER_VERTICAL);panel.addView(touchControls,-1,dp(this,48));
         touchToggle=control(liveQueue==null?PAUSE:CHANNELS,liveQueue==null?"暂停":"频道列表",()->{if(liveQueue!=null)toggleChannels();else if(ready&&!terminal)playback(!wantPlay);});
         if(!live){touchBackwards=control(REWIND,"快退 10 秒",()->skip(-10000));touchForwards=control(FORWARD,"快进 10 秒",()->skip(10000));}
-        else if(liveQueue!=null){control(PREVIOUS,"上一台",()->changeChannel(-1));control(NEXT,"下一台",()->changeChannel(1));control(SETTINGS,"直播设置",this::toggleLiveOptions);}
+        else if(liveQueue!=null){control(PREVIOUS,"上一台",()->changeChannel(-1));control(NEXT,"下一台",()->changeChannel(1));}
         touchControls.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         lock=control(LOCK,"锁定屏幕",this::lockControls);
         portraitFull=control(PORTRAIT_FULL,"竖屏全屏",()->toggleDisplay(Display.PORTRAIT));
@@ -172,6 +181,13 @@ public final class PlayerActivity extends Activity {
         toolbar.addView(MobileNav.back(this,this::onBackPressed),dp(this,48),dp(this,48));
         toolbarTitle=text(this,"",18,INK,true);toolbarTitle.setSingleLine();toolbarTitle.setEllipsize(TextUtils.TruncateAt.END);pad(toolbarTitle,8,0);
         toolbar.addView(toolbarTitle,new LinearLayout.LayoutParams(0,-1,1));
+        toolbarTitle.setOnClickListener(v->{if(display!=Display.NORMAL&&!locked)fullscreenStatus.show();});
+        if(liveQueue!=null){
+            ImageView liveSettings=new ImageView(this);liveSettings.setScaleType(ImageView.ScaleType.CENTER);liveSettings.setFocusable(true);
+            PlayerGlyph.apply(liveSettings,SETTINGS,"直播设置");liveSettings.setBackground(tap(this,0x00000000,0));
+            liveSettings.setOnClickListener(v->toggleLiveOptions());toolbar.addView(liveSettings,dp(this,48),dp(this,48));
+        }
+        fullscreenStatus=new PlaybackOptions.Status(this,root,handler,57);
         details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);pad(details,16,16);root.addView(details);
         title=text(this,name,20,INK,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);details.addView(title,-1,-2);
         status=text(this,"正在读取",14,MUTED,false);status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
@@ -229,7 +245,7 @@ public final class PlayerActivity extends Activity {
         handler.removeCallbacks(timeout);ready=true;preparedAt=SystemClock.uptimeMillis();
         if(liveQueue!=null)getSharedPreferences(TvBoxActivity.TV_PREFS,0).edit().putString(TvBoxActivity.LAST_LIVE,liveQueue.channels.get(liveIndex).key).apply();
         duration=video.getDuration();touchProgress.setMax(Math.max(1,duration));
-        if(offset>0&&duration>0)seek(Math.min(offset,duration-1));if(wantPlay)video.start();update();reveal();
+        if(offset>0&&duration>0)seek(Math.min(offset,duration-1));if(wantPlay)startAtRate();update();reveal();
     }
     private void videoBuffering(boolean loading){
         handler.removeCallbacks(bufferTimeout);
@@ -289,7 +305,7 @@ public final class PlayerActivity extends Activity {
     private void changeDisplay(Display target){
         if(locked||target==display)return;
         closeEpisodePicker();clearVodSwipe();clearChannelNumber();if(liveOverlay!=null)liveOverlay.close();
-        display=target;
+        display=target;fullscreenStatus.clear();
         // Normal mode lets the window handle insets; a consumed inset may never reach root.
         if(target==Display.NORMAL)root.setPadding(0,0,0,0);
         int orientation=display==Display.LANDSCAPE?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
@@ -318,9 +334,10 @@ public final class PlayerActivity extends Activity {
         FrameLayout.LayoutParams image=new FrameLayout.LayoutParams(-1,normal?videoHeight:-1,Gravity.TOP);
         FrameLayout.LayoutParams notes=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
         if(normal){image.topMargin=top;notes.topMargin=top+videoHeight;}
+        video.fill(!normal&&fillScreen);syncViewingTools();
         video.setLayoutParams(image);frame.setLayoutParams(new FrameLayout.LayoutParams(image));details.setLayoutParams(notes);details.setVisibility(normal?View.VISIBLE:View.GONE);
         placeEpisodeControls(normal);
-        toolbar.setBackgroundColor(normal?BG:0xb3000000);updateTitle();
+        toolbar.setBackgroundColor(normal?BG:0x96000000);toolbarTitle.setClickable(!normal);updateTitle();
         setControlsVisible(panel.getVisibility()==View.VISIBLE);
     }
     private void updateTitle(){
@@ -344,7 +361,7 @@ public final class PlayerActivity extends Activity {
         if(display==Display.NORMAL||locked)return;
         closeEpisodePicker();clearVodSwipe();clearChannelNumber();if(liveOverlay!=null)liveOverlay.close();
         handler.removeCallbacks(hideEpisodeHint);hideEpisodeHint.run();
-        locked=true;updateDisplayControls();showUnlock();
+        fullscreenStatus.clear();locked=true;updateDisplayControls();showUnlock();
     }
     private void showUnlock(){
         if(!locked)return;unlock.setVisibility(View.VISIBLE);handler.removeCallbacks(hideUnlock);
@@ -514,14 +531,45 @@ public final class PlayerActivity extends Activity {
         }
     }
     private static void enable(View v,boolean enabled){if(v!=null){v.setEnabled(enabled);v.setAlpha(enabled?1f:.52f);}}
+    private TextView viewingButton(Runnable action){
+        TextView view=text(this,"",14,INK,true);view.setGravity(Gravity.CENTER);pad(view,8,0);view.setMinWidth(dp(this,48));
+        view.setSingleLine();view.setBackground(tap(this,0x00000000,0));view.setFocusable(true);view.setOnClickListener(v->action.run());
+        viewingTools.addView(view,-2,-1);return view;
+    }
+    private void syncViewingTools(){
+        boolean full=display!=Display.NORMAL;
+        fillButton.setVisibility(full?View.VISIBLE:View.GONE);fillButton.setText(fillScreen?"原比例":"铺满");
+        fillButton.setTextColor(fillScreen?GOLD:INK);
+        fillButton.setContentDescription(fillScreen?"铺满已开启，恢复原比例":"拉伸画面，铺满全屏");
+        viewingTools.setVisibility(full||!live?View.VISIBLE:View.GONE);
+        if(speedButton!=null){speedButton.setText("倍速 "+PlaybackOptions.rateLabel(playbackRate));speedButton.setTextColor(playbackRate==1f?INK:GOLD);}
+    }
+    private void chooseSpeed(){
+        if(live||locked||terminal)return;
+        if(!ready){Toast.makeText(this,"视频就绪后可设置倍速",Toast.LENGTH_SHORT).show();return;}
+        clearVodSwipe();reveal();
+        dialog=PlaybackOptions.chooseRate(this,playbackRate,rate->{
+            if(wantPlay&&!video.rate(rate)){Toast.makeText(this,"当前线路不支持此倍速",Toast.LENGTH_SHORT).show();return;}
+            playbackRate=rate;syncViewingTools();reveal();
+        });
+        dialog.setOnDismissListener(d->reveal());
+    }
+    private void startAtRate(){
+        video.start();
+        if(!live&&!video.rate(playbackRate)){
+            playbackRate=1f;video.rate(1f);syncViewingTools();Toast.makeText(this,"当前线路不支持此倍速，已恢复原速",Toast.LENGTH_SHORT).show();
+        }
+    }
     private void tapVideo(){
-        if(terminal)return;
+        boolean top=tapArea.takeTopTap();
+        if(terminal||locked)return;
+        if(top&&display!=Display.NORMAL){fullscreenStatus.show();return;}
         if(panel.getVisibility()==View.VISIBLE&&ready&&wantPlay&&video.isPlaying())setControlsVisible(false);else reveal();
     }
     private void save(){if(ready&&!terminal){offset=position();if(!live)history.save(key,name,offset,duration,false);lastWrite=SystemClock.uptimeMillis();}}
     private void update(){screen(wantPlay);center.setText("已暂停");center.setVisibility(wantPlay||swipeHint!=null?View.GONE:View.VISIBLE);status.setText((wantPlay?"播放中":"已暂停")+(source==null||source.isEmpty()?"":"   ·   "+source));syncControls();}
     private void reveal(){if(locked)return;setControlsVisible(true);hideAt=SystemClock.uptimeMillis()+4500;}
-    private void playback(boolean play){wantPlay=play;if(play)video.start();else{handler.removeCallbacks(bufferTimeout);video.pause();save();}update();if(play&&video.isBuffering())videoBuffering(true);reveal();}
+    private void playback(boolean play){wantPlay=play;if(play)startAtRate();else{handler.removeCallbacks(bufferTimeout);video.pause();save();}update();if(play&&video.isBuffering())videoBuffering(true);reveal();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){int key=e.getKeyCode();boolean toggle=key==23||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER||key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE||key==KeyEvent.KEYCODE_SPACE;
         boolean left=key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_MEDIA_REWIND,right=key==KeyEvent.KEYCODE_DPAD_RIGHT||key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
         if(locked){
@@ -755,10 +803,10 @@ public final class PlayerActivity extends Activity {
         if(display!=Display.NORMAL){changeDisplay(Display.NORMAL);return;}
         super.onBackPressed();
     }
-    @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);closeEpisodePicker();layoutPlayer();applySystemBars();}
+    @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);closeEpisodePicker();fullscreenStatus.clear();layoutPlayer();applySystemBars();}
     @Override protected void onResume(){super.onResume();if(uri==null)return;active=true;if(!terminal)load(false);}
-    @Override protected void onPause(){active=false;cancelCache();cancelEpisodeSwitch();clearChannelNumber();clearVodSwipe();tuneGeneration++;if(tuning!=null)tuning.cancel(true);handler.removeCallbacksAndMessages(null);if(ready){video.pause();save();}ready=false;video.stopPlayback();screen(false);super.onPause();}
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("offset",ready?position():offset);b.putBoolean("play",wantPlay);b.putInt("liveIndex",liveIndex);b.putInt("liveLine",liveLine);b.putInt("display",display.ordinal());b.putBoolean("locked",locked);
+    @Override protected void onPause(){active=false;if(fullscreenStatus!=null)fullscreenStatus.clear();cancelCache();cancelEpisodeSwitch();clearChannelNumber();clearVodSwipe();tuneGeneration++;if(tuning!=null)tuning.cancel(true);handler.removeCallbacksAndMessages(null);if(ready){video.pause();save();}ready=false;video.stopPlayback();screen(false);super.onPause();}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("offset",ready?position():offset);b.putBoolean("play",wantPlay);b.putInt("liveIndex",liveIndex);b.putInt("liveLine",liveLine);b.putInt("display",display.ordinal());b.putBoolean("locked",locked);b.putFloat("rate",playbackRate);b.putBoolean("fill",fillScreen);
         b.putString("uri",uri);b.putString("name",name);b.putString("source",source);b.putString("key",episodeQueue!=null||getIntent().hasExtra("key")?key:null);
         b.putString("headers",headers==null?null:new JSONObject(headers).toString());b.putInt(TvEpisodeQueue.EXTRA_INDEX,episodeIndex);b.putByteArray(TvEpisodeQueue.EXTRA_TRIED,triedVod.toByteArray());
     }
