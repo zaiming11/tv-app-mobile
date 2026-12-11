@@ -50,7 +50,7 @@ public final class TvBoxActivity extends Activity {
     private History localHistory,onlineHistory;
     private ArrayList<TvLive.Feed> liveFeeds,bundledLiveFeeds;
     static final String TV_PREFS="tvbox", LAST_LIVE="lastLiveChannel";
-    private TvCatalog catalog;private TvUpdates updates;private TvUpdates.Release release,automaticOffer;private boolean checkedUpdates,downloaded;
+    private TvCatalog catalog;private TvUpdates updates;private TvUpdates.Release release,automaticOffer;private TvUpdates.CheckResult updateCheck;private boolean downloaded;
     private static final long UPDATE_INTERVAL_MS=30*60*1000L;
     private final Handler updateHandler=new Handler(Looper.getMainLooper());
     private final Runnable updateTick=this::runAutomaticUpdates;
@@ -179,7 +179,7 @@ public final class TvBoxActivity extends Activity {
                 for(int i=0;i<SETTINGS_GROUPS.length;i++){final int group=i;groups.add(new TvSectionRail.Node(SETTINGS_GROUPS[i],()->openSettingsGroup(group)));}
                 settingsRail.render(groups,s.settingsGroup,()->navigation.item(nav).requestFocus(),this::focusListFromRail);
             }
-            heading.setText(s.title);subtitle.setText(s.subtitle);
+            heading.setText(s.title);subtitle.setMaxLines(s.updatePageRevision>=0?5:3);subtitle.setText(s.subtitle);
             if(focus&&!shell.isInTouchMode())focusRows();
             if(s.listAnchor>=0)list.setSelectionFromTop(s.listAnchor,s.listTop);else list.setSelection(s.selected);
         }
@@ -836,13 +836,13 @@ public final class TvBoxActivity extends Activity {
             nextUpdateCheck=now+UPDATE_INTERVAL_MS;
             final int ticket=++automaticGeneration;
             automatic=io.submit(()->{
-                TvUpdates.Release result=null;boolean success=false;
-                try{result=updates.check();success=true;}catch(Exception ignored){/* Keep existing update info on an automatic network failure. */}
-                final TvUpdates.Release found=result;final boolean checked=success;
+                TvUpdates.CheckResult result=null;
+                try{result=updates.check();}catch(Exception ignored){/* Cancelled or unable to read the installed version. */}
+                final TvUpdates.CheckResult found=result;
                 runOnUiThread(()->{
                     if(ticket!=automaticGeneration||isFinishing())return;
                     automatic=null;
-                    if(checked){acceptUpdateResult(found);automaticOffer=found;}
+                    if(found!=null){acceptUpdateResult(found);automaticOffer=found.selected;}
                     scheduleUpdateTick(0);
                 });
             });
@@ -858,9 +858,14 @@ public final class TvBoxActivity extends Activity {
         }
         scheduleUpdateTick(wait);
     }
-    private void acceptUpdateResult(TvUpdates.Release next){
-        downloaded=downloaded&&release!=null&&next!=null&&release.code==next.code&&release.sha.equals(next.sha);
-        release=next;checkedUpdates=true;updateRevision++;
+    private void acceptUpdateResult(TvUpdates.CheckResult result){
+        TvUpdates.Release next=result.selected;
+        // An offline check should not hide an already verified APK.
+        if(next!=null||!downloaded||release==null||!result.failed(release.channel)){
+            downloaded=downloaded&&release!=null&&next!=null&&release.code==next.code&&release.version.equals(next.version)&&release.sha.equals(next.sha);
+            release=next;
+        }
+        updateCheck=result;updateRevision++;
     }
     private void stopAutomaticCheck(){
         automaticGeneration++;
@@ -875,7 +880,7 @@ public final class TvBoxActivity extends Activity {
         if(notes.isEmpty())notes="发布方未提供更新说明。";
         final boolean ready=downloaded;
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("发现新版 "+r.version)
-            .setMessage(notes+"\n\n"+(ready?"更新包已下载。选择「更新」进入系统安装确认。":"选择「更新」开始下载，下载后由你确认安装。"))
+            .setMessage("本次更新来源："+r.channel.label+"\n"+updateCheck.summary()+"\n\n"+notes+"\n\n"+(ready?"更新包已下载。选择「更新」进入系统安装确认。":"选择「更新」开始下载，下载后由你确认安装。"))
             .setNeutralButton("忽略",(d,w)->updates.ignore(r))
             .setNegativeButton("稍后提醒",(d,w)->updates.remindLater(r))
             .setPositiveButton("更新",(d,w)->{
@@ -890,31 +895,32 @@ public final class TvBoxActivity extends Activity {
     }
     private Screen updatePage(){
         ArrayList<Entry> rows=new ArrayList<>();String version="";try{version="当前版本 "+updates.installed().versionName+"。";}catch(Exception ignored){}
-        String status=release!=null?(downloaded?"已下载 "+release.version+"，请选择「安装更新」。":"可更新到 "+release.version+"。"):checkedUpdates?"当前渠道没有可用的手机版更新。":"";
-        rows.add(action("检查更新","只检查客厅影院手机版",()->checkUpdate(true)));
-        if(release!=null){TvUpdates.Release r=release;rows.add(action(downloaded?"安装更新":"下载手机版更新",r.version,()->{if(downloaded)installUpdate(r,true);else downloadUpdate(r,true);}));}
-        rows.add(action("更新来源",updates.github()?"优先 GitHub Releases":"优先 Netlify（默认）",()->next(updateChannels())));
-        if(updates.github())rows.add(action("GitHub 下载线路",updates.mode().equals("direct")?"直连":updates.mode().equals("custom")?"自定义镜像":"自动镜像，失败后直连",()->next(updateNetwork())));
-        rows.add(action(updates.automatic()?"自动检查：开":"自动检查：关","启动及前台运行时检查，不会自动下载或安装。",()->{
+        String status=updateCheck==null?"":"\n"+updateCheck.summary();
+        rows.add(action("检查更新","同时检查 GitHub 和 Netlify 的手机版更新",()->checkUpdate(true)));
+        if(release!=null){TvUpdates.Release r=release;rows.add(action(downloaded?"安装更新":"下载手机版更新",r.version+" · "+r.channel.label,()->{if(downloaded)installUpdate(r,true);else downloadUpdate(r,true);}));}
+        rows.add(action("同版本下载优先",updates.github()?"GitHub Releases":"Netlify（默认）",()->next(updateChannels())));
+        rows.add(action("GitHub 下载线路",updates.mode().equals("direct")?"直连":updates.mode().equals("custom")?"自定义镜像":"自动镜像，失败后直连",()->next(updateNetwork())));
+        rows.add(action(updates.automatic()?"自动检查：开":"自动检查：关","启动及前台运行时检查两个来源，不会自动下载或安装。",()->{
             boolean enabled=!updates.automatic();updates.automatic(enabled);stopAutomaticCheck();
             if(enabled){nextUpdateCheck=0;scheduleUpdateTick(0);}draw(updatePage(),true);
         }));
         Screen page=new Screen("应用更新",version+status,rows);page.settingsGroup=UPDATE_GROUP;page.updatePageRevision=updateRevision;return page;
     }
     private void resetUpdate(){
-        stopAutomaticCheck();checkedUpdates=false;downloaded=false;release=null;updateRevision++;
+        stopAutomaticCheck();updateCheck=null;downloaded=false;release=null;updateRevision++;
         nextUpdateCheck=0;scheduleUpdateTick(0);
     }
-    private Screen updateChannels(){return new Screen("更新来源","只识别手机版更新；首选来源没有可用版本时尝试另一个。",
-        action("Netlify 优先","先读取 LocalVideo 的共享清单",()->setUpdateChannel(false)),action("GitHub Releases 优先","先读取客厅影院手机版的发布页",()->setUpdateChannel(true)));}
+    private Screen updateChannels(){return new Screen("同版本下载优先","每次都检查 GitHub 和 Netlify。两边版本不同时，优先更新到较新版本。",
+        action("Netlify 优先","两边版本相同，优先选 Netlify",()->setUpdateChannel(false)),action("GitHub Releases 优先","两边版本相同，优先选 GitHub",()->setUpdateChannel(true)));}
     private void setUpdateChannel(boolean github){updates.github(github);resetUpdate();if(!back.isEmpty())back.pop();draw(updatePage(),true);}
     private Screen updateNetwork(){return new Screen("GitHub 下载线路","遇到镜像不可用时可以改为直连。",
         action("自动镜像","镜像失败自动改直连",()->setUpdateNetwork("auto","")),action("GitHub 直连","不走镜像",()->setUpdateNetwork("direct","")),
         action("自定义 HTTPS 镜像","输入镜像前缀",()->input("自定义镜像","请输入 HTTPS 前缀",updates.mirror(),true,v->setUpdateNetwork("custom",v))));}
     private void setUpdateNetwork(String mode,String prefix){try{updates.network(mode,prefix);resetUpdate();if(!back.isEmpty())back.pop();draw(updatePage(),true);}catch(Exception e){notice("镜像地址无效",first(e.getMessage(),"请输入有效的 HTTPS 镜像前缀。"));}}
     private void checkUpdate(boolean stack){
-        stopAutomaticCheck();load("应用更新","正在检查手机版更新…",stack,updates::check,r->{
+        stopAutomaticCheck();load("应用更新","正在检查 GitHub 和 Netlify…",stack,updates::check,r->{
             acceptUpdateResult(r);if(!back.isEmpty())back.pop();draw(updatePage(),true);
+            if(r.selected!=null)showUpdatePrompt(r.selected);
         },()->checkUpdate(false));
     }
     private void downloadUpdate(TvUpdates.Release r,boolean stack){

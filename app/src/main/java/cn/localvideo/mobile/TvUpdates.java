@@ -12,6 +12,7 @@ import java.io.*;
 import java.net.*;
 import java.security.*;
 import java.util.*;
+import java.util.concurrent.FutureTask;
 import java.util.regex.*;
 
 /** Mobile releases use their own package, manifest entry and download channels. */
@@ -25,9 +26,34 @@ final class TvUpdates {
     private static final Pattern INSTALL_NAME=Pattern.compile(INSTALL_PREFIX+"([0-9A-Za-z.+-]{1,120})-[a-f0-9]{64}\\.apk");
     private final Context ctx;private final SharedPreferences prefs;
     TvUpdates(Context c){ctx=c.getApplicationContext();prefs=ctx.getSharedPreferences("tv_update",0);}
+    enum Channel {
+        GITHUB_RELEASES("GitHub",GITHUB+"latest/download/version.json"),
+        NETLIFY_SITE("Netlify",NETLIFY+"version.json");
+        final String label,manifestUrl;
+        Channel(String label,String manifestUrl){this.label=label;this.manifestUrl=manifestUrl;}
+    }
     static final class Release {
-        final JSONObject spec;final String version,url,sha,file;final long size;final int code;
-        Release(JSONObject r,String url){spec=r;this.url=url;version=r.optString("version");file=r.optString("file");sha=r.optString("sha256").toLowerCase(Locale.ROOT);size=r.optLong("size");code=r.optInt("versionCode");}
+        final JSONObject spec;final String version,url,sha,file;final long size;final int code;final Channel channel;
+        Release(JSONObject r,String url,Channel channel){spec=r;this.url=url;this.channel=channel;version=r.optString("version");file=r.optString("file");sha=r.optString("sha256").toLowerCase(Locale.ROOT);size=r.optLong("size");code=r.optInt("versionCode");}
+    }
+    private static final class ChannelResult {
+        final Channel channel;final Release release;final boolean failed;
+        ChannelResult(Channel channel,Release release,boolean failed){this.channel=channel;this.release=release;this.failed=failed;}
+        String summary(){return channel.label+"："+(failed?"检查失败":release==null?"无可用更新":"有新版 "+release.version);}
+    }
+    static final class CheckResult {
+        private final ChannelResult github,netlify;
+        final Release selected;
+        private CheckResult(ChannelResult github,ChannelResult netlify,boolean preferGithub)throws Exception{
+            this.github=github;this.netlify=netlify;
+            Release gh=github.release,nl=netlify.release;
+            if(gh==null||nl==null){selected=gh!=null?gh:nl;return;}
+            int order=compare(gh.version,nl.version);
+            if(order==0)order=Integer.compare(gh.code,nl.code);
+            selected=(order>0||(order==0&&preferGithub))?gh:nl;
+        }
+        boolean failed(Channel channel){return (channel==Channel.GITHUB_RELEASES?github:netlify).failed;}
+        String summary(){return github.summary()+"\n"+netlify.summary();}
     }
     interface Progress {void update(long bytes,long total);}
     PackageInfo installed()throws Exception{return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(),PackageManager.GET_SIGNATURES);}
@@ -58,24 +84,30 @@ final class TvUpdates {
             }catch(Exception e){h.disconnect();throw e;}}
         throw new IOException("更新重定向次数过多");
     }
-    Release check()throws Exception{
-        boolean gh=github(),valid=false;Exception last=null;PackageInfo info=installed();
-        String netlify=NETLIFY+"version.json",gitHub=GITHUB+"latest/download/version.json";
-        ArrayList<String> targets=new ArrayList<>();
-        if(gh){targets.addAll(routes(gitHub));targets.add(netlify);}
-        else{targets.add(netlify);targets.add(gitHub);}
+    CheckResult check()throws Exception{
+        PackageInfo info=installed();boolean preferGithub=github();
+        FutureTask<ChannelResult> netlify=new FutureTask<>(()->checkChannel(Channel.NETLIFY_SITE,info));
+        new Thread(netlify,"update-netlify").start();
+        try{
+            ChannelResult github=checkChannel(Channel.GITHUB_RELEASES,info);
+            return new CheckResult(github,netlify.get(),preferGithub);
+        }finally{netlify.cancel(true);}
+    }
+    private ChannelResult checkChannel(Channel channel,PackageInfo info)throws Exception{
+        String url=channel.manifestUrl;
+        // Check the official GitHub manifest first; mirrors are only a fallback for a failed request.
+        List<String> targets=new ArrayList<>(routes(url));
+        if(targets.size()>1)Collections.reverse(targets);
         for(String target:targets)try{
             HttpURLConnection h=connect(target);try(InputStream in=h.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
                 byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(bytes.size()+n>1024*1024)throw new IOException("版本文件过大");if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();bytes.write(buf,0,n);}
-                Release candidate=decode(bytes.toString("UTF-8"),info.packageName,info.versionName,info.versionCode);
-                if(candidate!=null)return candidate;
-                valid=true;
+                Release candidate=decode(bytes.toString("UTF-8"),info.packageName,info.versionName,info.versionCode,channel);
+                return new ChannelResult(channel,candidate,false);
             }finally{h.disconnect();}
-        }catch(Exception e){last=e;if(Thread.currentThread().isInterrupted())throw e;}
-        if(valid)return null;
-        throw last==null?new IOException("未能读取版本清单"):last;
+        }catch(Exception e){if(Thread.currentThread().isInterrupted())throw e;}
+        return new ChannelResult(channel,null,true);
     }
-    static Release decode(String value,String packageName,String current,int code)throws Exception{
+    static Release decode(String value,String packageName,String current,int code,Channel channel)throws Exception{
         JSONObject m=new JSONObject(value.replaceFirst("^\ufeff",""));JSONObject platforms=m.optJSONObject("platforms");if(m.optInt("schemaVersion")!=1||platforms==null)throw new IOException("版本文件格式不正确");
         JSONObject r=platforms.optJSONObject("androidMobile");if(r==null)return null;
         if(!packageName.equals(r.optString("packageName")))throw new IOException("手机版更新的应用包名不一致");
@@ -83,7 +115,7 @@ final class TvUpdates {
         if(!"LivingRoomCinema-Mobile.apk".equals(f)||!sha.matches("[A-Fa-f0-9]{64}")||size<=0||size>2147483647L||releaseCode<=0)throw new IOException("手机版更新缺少 APK 文件、大小、SHA-256 或版本号");
         String target=r.optString("downloadUrl",NETLIFY+f);URL u=new URL(target);String[] gh=u.getPath().split("/",-1);
         if(!secure(u)||u.getQuery()!=null||u.getRef()!=null||u.getPort()!=-1&&u.getPort()!=443||!(target.equals(NETLIFY+f)||target.startsWith(GITHUB+"download/")&&gh.length==7&&gh[5].matches("[A-Za-z0-9][A-Za-z0-9._-]*")&&gh[6].equals(f)))throw new IOException("更新包必须属于受支持的 Netlify 或 GitHub Releases 渠道");
-        int cmp=compare(r.optString("version"),current);return cmp>0&&releaseCode>code?new Release(r,target):null;
+        int cmp=compare(r.optString("version"),current);return cmp>0&&releaseCode>code?new Release(r,target,channel):null;
     }
     static int compare(String a,String b)throws Exception{
         Matcher l=VERSION.matcher(a),r=VERSION.matcher(b);if(a.length()>120||b.length()>120||!l.matches()||!r.matches())throw new IOException("版本号格式不正确");

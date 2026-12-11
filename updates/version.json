@@ -3,13 +3,13 @@
   "platforms": {
     "androidMobile": {
       "packageName": "cn.localvideo.mobile",
-      "version": "1.0.11",
-      "versionCode": 12,
+      "version": "1.0.12",
+      "versionCode": 13,
       "file": "LivingRoomCinema-Mobile.apk",
       "size": 5542735,
-      "sha256": "439137cc0c0bce7eca377966b9b3c3d68d6c9eb8260da4afe72161445e7d899e",
-      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.11/LivingRoomCinema-Mobile.apk",
-      "notes": "点播和本地视频新增 0.5×–2× 倍速。全屏可选择「铺满」拉伸显示完整画面、不裁切，或切回「原比例」。轻触全屏顶部可查看时间和电量。优化播放操作栏，保留横屏、竖屏与锁屏操作。本版包含应用内更新提醒，可选择更新、忽略或稍后提醒。"
+      "sha256": "bdd964403981f9d997e306f7fa845befeae1136e92e4d2218c1a8a5760661d70",
+      "downloadUrl": "https://github.com/zaiming11/tv-app-mobile/releases/download/v1.0.12/LivingRoomCinema-Mobile.apk",
+      "notes": "自动和手动检查更新时，都会查询 GitHub 与 Netlify。任一来源有新版即提示，更新弹窗和应用更新页均显示各来源的结果与版本号。两个来源都有新版时推荐较新的版本；一个来源检查失败，不影响另一个来源的更新提示。"
     }
   }
 }
